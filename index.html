@@ -208,7 +208,7 @@ input[data-dl]{padding-right:34px;background-image:url("data:image/svg+xml,%3Csv
   <a class="brand" href="#doska">IT-оборудование</a>
   <nav id="nav"><a href="#doska" data-v="doska">Заявки</a><a href="#reestr" data-v="reestr">Реестр активов</a><a href="#shtat" data-v="shtat">Сотрудники</a><a href="#otchety" data-v="otchety">Отчёты</a><a href="#spravochnik" data-v="spravochnik">Справочники</a><a href="#nastroiki" data-v="nastroiki">Настройки</a></nav>
   <span class="mode" id="mode">Загрузка данных…</span>
-  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-3</span>
+  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-4</span>
 </header>
 <main id="app" class="band"><div class="wrap"><h1>Закупка и выдача IT-оборудования</h1><p>Загрузка…</p></div></main>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt"><div class="box" id="dlgbox"></div></div>
@@ -987,8 +987,8 @@ async function fbConnect(){
   const form=err=>{
     gate(`<p class="note" style="margin:0">Войдите, чтобы открыть систему. Доступ выдаёт администратор.</p><button type="button" class="hot" id="lg-g">Войти через Google</button><div class="or">или по почте и паролю</div><form id="lgf"><label>Почта<input type="email" name="email" autocomplete="username" required></label><label>Пароль<input type="password" name="pw" autocomplete="current-password" required></label><button type="submit">Войти</button></form><button type="button" class="linkbtn" id="lg-r" style="align-self:flex-start">Забыли пароль?</button><p class="err" id="lgerr" role="alert">${esc(err||'')}</p>`);
     const er=t=>$('#lgerr').textContent=t;
-    $('#lg-g').onclick=()=>{const pr=new A.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});er('Открывается окно Google. Если его не видно, разрешите всплывающие окна для этого сайта (значок в адресной строке) и нажмите ещё раз.');A.signInWithPopup(auth,pr).then(()=>er('')).catch(e=>er(msg(e)))};
-    $('#lgf').onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,e.target.email.value.trim(),e.target.pw.value).catch(x=>er(msg(x)))};
+    $('#lg-g').onclick=()=>{const pr=new A.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});er('Открывается окно Google. Если его не видно, разрешите всплывающие окна для этого сайта (значок в адресной строке) и нажмите ещё раз.');A.signInWithPopup(auth,pr).then(()=>er('')).catch(e=>er(msg(e)+(e&&e.code?' ('+e.code+')':'')))};
+    $('#lgf').onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,e.target.email.value.trim(),e.target.pw.value).catch(x=>er(msg(x)+(x&&x.code?' ('+x.code+')':'')))};
     $('#lg-r').onclick=()=>{const em=$('#lgf').email.value.trim();if(!em){er('Введите почту, затем нажмите «Забыли пароль?»');return}A.sendPasswordResetEmail(auth,em).then(()=>er('Если такая учётная запись есть, письмо для смены пароля отправлено')).catch(x=>er(msg(x)))};
   };
   return new Promise(done=>{let started=false;
@@ -996,10 +996,10 @@ async function fbConnect(){
       if(started){if(!u)location.reload();return}
       if(!u){form();return}
       if(!u.emailVerified){gate(`<p>Почта <b>${esc(u.email)}</b> ещё не подтверждена. Откройте письмо со ссылкой подтверждения, затем обновите страницу.</p><button type="button" id="lg-s">Отправить письмо ещё раз</button><button type="button" class="ghost" id="lg-o">Выйти</button><p class="err" id="lgerr"></p>`);$('#lg-s').onclick=()=>A.sendEmailVerification(u).then(()=>$('#lgerr').textContent='Письмо отправлено').catch(e=>$('#lgerr').textContent=msg(e));$('#lg-o').onclick=out;return}
-      const em=u.email.toLowerCase();let role='';
-      try{const r=await F.getDoc(F.doc(db,(C.prefix||'itp_')+'roles',em));role=r.exists()?r.data().role:''}catch(e){}
-      if(!IROLES[role]){try{const r=await F.getDoc(F.doc(db,'roles',em));if(r.exists()&&r.data().role==='admin')role='admin'}catch(e){}}
-      if(!IROLES[role]){gate(`<p>У учётной записи <b>${esc(em)}</b> нет доступа к системе. Попросите администратора добавить эту почту.</p><button type="button" class="ghost" id="lg-o">Выйти</button>`);$('#lg-o').onclick=out;return}
+      const em=u.email.toLowerCase();let role='';const diag=[];
+      try{const r=await F.getDoc(F.doc(db,(C.prefix||'itp_')+'roles',em));role=r.exists()?r.data().role:'';diag.push((C.prefix||'itp_')+'roles: '+(r.exists()?'роль «'+role+'»':'записи нет'))}catch(e){diag.push((C.prefix||'itp_')+'roles: '+(e.code||e.message))}
+      if(!IROLES[role]){try{const r=await F.getDoc(F.doc(db,'roles',em));diag.push('roles (RAID): '+(r.exists()?'роль «'+r.data().role+'»':'записи нет'));if(r.exists()&&r.data().role==='admin')role='admin'}catch(e){diag.push('roles (RAID): '+(e.code||e.message))}}
+      if(!IROLES[role]){const pd=diag.some(x=>/permission-denied/.test(x));gate(`<p>Вы вошли как <b>${esc(em)}</b>, но доступа к системе нет.</p><p class="note">${pd?'База отклонила запрос: правила Firestore для приложения не опубликованы или в них ошибка (Firebase Console → Firestore Database → Rules).':'Попросите администратора добавить эту почту в «Настройки → Доступ к системе».'}</p><p class="note" style="font-size:12px">Проверка: ${esc(diag.join('; '))}</p><button type="button" class="ghost" id="lg-o">Выйти</button>`);$('#lg-o').onclick=out;return}
       started=true;$('#login').classList.remove('on');$('#login').innerHTML='';
       const rcol=(C.prefix||'itp_')+'roles';
       window.FBX={email:em,name:u.displayName||em,role,
@@ -1032,7 +1032,7 @@ $('#mode').textContent=window.FB?'Подключение…':'Данные хр�
   let got={};
   const ok=()=>{if(got.r&&got.a&&got.s){clearTimeout(tmr);$('#mode').textContent='Общая база: изменения видят все с доступом'}};
   const re=()=>{if($('#paper')?.dataset.edited)return;if(view==='shtat'&&$('#stf')?.contains(document.activeElement))return;if(view==='z'&&(dirty||$('#sform')?.contains(document.activeElement)))return;if($('#dlg').classList.contains('on'))return;render()};
-  const fail=e=>{clearTimeout(tmr);$('#mode').textContent='Общая база недоступна';if(e&&e.code==='permission-denied')toast('Нет доступа к базе. Администратору: добавьте правила Firestore из файла firestore-rules-itp.txt',10000)};
+  const fail=e=>{clearTimeout(tmr);$('#mode').textContent='Общая база недоступна'+(e&&e.code?' ('+e.code+')':'');if(e&&e.code==='permission-denied')toast('Нет доступа к базе. Администратору: добавьте правила Firestore из файла firestore-rules-itp.txt',10000)};
   S.reqs={};S.assets={};S.staff={};S.tpl={};S.dict=clone(DICT0);S.org=clone(ORG0);
   db.collection('requests').onSnapshot(s=>{S.reqs=Object.fromEntries(s.docs.map(z=>[z.id,Object.assign(clone(z.data()),{id:z.id})]));if(!s.metadata.fromCache)got.r=1;ok();re()},fail);
   db.collection('assets').onSnapshot(s=>{S.assets=Object.fromEntries(s.docs.map(z=>[z.id,Object.assign(clone(z.data()),{id:z.id})]));if(!s.metadata.fromCache)got.a=1;ok();re()},fail);
