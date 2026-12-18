@@ -128,12 +128,16 @@ table.rt td:last-child{width:40px}
 .arow b{font-variant-numeric:tabular-nums}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:min(560px,92vw);z-index:9}
 #toast.on{opacity:1}
-#login{position:fixed;inset:0;background:var(--bg);z-index:30;display:none;align-items:center;justify-content:center;padding:16px}
+#login{position:fixed;inset:0;background:var(--bg);z-index:30;display:none;align-items:center;justify-content:center;padding:16px;overflow:auto}
 #login.on{display:flex}
-#login form{background:var(--card);border:1.5px solid var(--rule);border-radius:12px;padding:28px;width:min(400px,100%);display:flex;flex-direction:column;gap:12px}
+#login .lbx{background:var(--card);border:1.5px solid var(--rule);border-radius:12px;padding:28px;width:min(420px,100%);display:flex;flex-direction:column;gap:10px}
 #login h1{font-size:28px;margin:0}
+#login form{display:flex;flex-direction:column;gap:10px}
 #login label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+#login .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin:6px 0 0}
+#login .or:before,#login .or:after{content:"";flex:1;border-top:1px solid var(--rule)}
 #login .err{color:var(--accink);font-size:14px;min-height:1.2em;margin:0}
+#login button{justify-content:center}
 #logout{margin-left:6px}
 #dlg{position:fixed;inset:0;background:rgba(3,20,28,.55);display:none;z-index:8;padding:16px;overflow:auto}
 #dlg.on{display:block}
@@ -204,16 +208,16 @@ input[data-dl]{padding-right:34px;background-image:url("data:image/svg+xml,%3Csv
   <a class="brand" href="#doska">IT-оборудование</a>
   <nav id="nav"><a href="#doska" data-v="doska">Заявки</a><a href="#reestr" data-v="reestr">Реестр активов</a><a href="#shtat" data-v="shtat">Сотрудники</a><a href="#otchety" data-v="otchety">Отчёты</a><a href="#spravochnik" data-v="spravochnik">Справочники</a><a href="#nastroiki" data-v="nastroiki">Настройки</a></nav>
   <span class="mode" id="mode">Загрузка данных…</span>
-  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026</span>
+  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-2</span>
 </header>
 <main id="app" class="band"><div class="wrap"><h1>Закупка и выдача IT-оборудования</h1><p>Загрузка…</p></div></main>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt"><div class="box" id="dlgbox"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="login" role="dialog" aria-modal="true" aria-labelledby="lgt"><form id="lgf" autocomplete="on"><h1 id="lgt">IT-оборудование</h1><p class="note" style="margin:0">Войдите, чтобы работать с общей базой. Учётную запись выдаёт администратор.</p><label>Почта<input type="email" name="email" autocomplete="username" required></label><label>Пароль<input type="password" name="pw" autocomplete="current-password" required></label><p class="err" id="lgerr"></p><button type="submit" class="hot">Войти</button></form></div>
+<div id="login" role="dialog" aria-modal="true" aria-label="Вход"></div>
 <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docxtemplater@3.47.4/build/docxtemplater.js"></script>
-<script src="config.js" onerror="window.SUPA=window.SUPA||null"></script>
+<script src="config.js" onerror="window.FB=window.FB||null"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -787,7 +791,7 @@ function savePerson(o){const id=o.n?'s'+String(o.n).replace(/[^0-9A-Za-z]/g,''):
 function vSet(){
   const o=org(),F=[['name','Организация'],['city','Город'],['dir','Руководитель (утверждает закупки, председатель комиссии)'],['it','Ответственный IT-отдела'],['proc','Специалист по закупкам'],['acc','Бухгалтер'],['hr','Специалист HR'],['fin','Финансовый отдел'],['prefix','Префикс инвентарного номера'],['cur','Валюта']];
   const smp=Object.values(S.reqs).some(r=>r.sample)||Object.values(S.assets).some(a=>a.sample);
-  return `<h1>Настройки</h1><p class="note">Эти данные подставляются в шапку и подписи всех документов.</p><form class="panel" id="setf" style="margin-top:16px"><div class="setg">${F.map(([k,l])=>`<label class="fl"><span>${esc(l)}</span><input id="o_${k}" name="${k}" value="${esc(o[k])}"></label>`).join('')}</div><div class="acts" style="margin-top:16px"><button type="submit">Сохранить настройки</button></div></form>
+  return `<h1>Настройки</h1>${accSection()}<p class="note" style="margin-top:16px">Эти данные подставляются в шапку и подписи всех документов.</p><form class="panel" id="setf" style="margin-top:16px"><div class="setg">${F.map(([k,l])=>`<label class="fl"><span>${esc(l)}</span><input id="o_${k}" name="${k}" value="${esc(o[k])}"></label>`).join('')}</div><div class="acts" style="margin-top:16px"><button type="submit">Сохранить настройки</button></div></form>
   <section class="panel" style="margin-top:16px"><h2>Шаблоны документов</h2><p class="note">Свой бланк в Word (.docx) для любого документа. Скачайте образец, оформите его в Word как нужно (логотип, реквизиты, текст), сохраняя метки в фигурных скобках, например {Сотрудник}, и загрузите обратно. При «Скачать Word» приложение подставит в него данные. Без загруженного шаблона используется стандартный.${libsOk()?'':' <b>Библиотеки шаблонов не загрузились (нет интернета?) — шаблоны сейчас недоступны.</b>'}</p>
   <div class="scroll" style="margin-top:12px"><table class="list stack"><thead><tr><th>Документ</th><th>Шаблон</th><th></th></tr></thead><tbody>${TPLDOCS.map(z=>{const t=S.tpl[z.id];return `<tr><td data-l="Документ">${z.n?z.n+'. ':''}${esc(z.t)}</td><td data-l="Шаблон">${t?`<span class="tag ok">${esc(t.name)}</span> <small class="note">${fd(t.at)}</small>`:'<span class="note">стандартный</span>'}</td><td data-l=""><span style="display:flex;flex-wrap:wrap;gap:6px"><button type="button" class="ghost" data-tst="${z.id}">Образец</button><label class="btn" style="cursor:pointer">Загрузить .docx<input type="file" accept=".docx,${DOCX}" data-tup="${z.id}" hidden></label>${t?`<button type="button" class="ghost" data-tdl="${z.id}">Скачать</button><button type="button" class="warn" data-tdel="${z.id}">Удалить</button>`:''}</span></td></tr>`}).join('')}</tbody></table></div>
   <details style="margin-top:12px"><summary><b>Все метки для шаблонов</b></summary><div class="scroll"><table class="list" style="margin-top:8px"><tbody>${TPLKEYS.map(([k,v])=>`<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div><p class="note">Метку пишите целиком одним куском текста, например {Инв_номер}. Если Word разбил метку форматированием, сотрите и наберите её заново.</p></details></section>
@@ -836,6 +840,8 @@ $('#app').addEventListener('click',e=>{
   const tdl=t.closest('[data-tdl]');if(tdl){const q=S.tpl[tdl.dataset.tdl];if(q)download(q.name,new Blob([b64ToBuf(q.b64)],{type:DOCX}),DOCX);return}
   const tdel=t.closest('[data-tdel]');if(tdel){if(!tdel.dataset.sure){tdel.dataset.sure=1;tdel.textContent='Точно удалить?';return}delTpl(tdel.dataset.tdel);render();toast('Шаблон удалён, будет использоваться стандартный');return}
   const dx=t.closest('[data-dx]');if(dx){if(!dx.dataset.sure){dx.dataset.sure=1;dx.textContent='Точно?';return}const L=S.dict[dx.dataset.dx]=(S.dict[dx.dataset.dx]||[]).slice();const v=L.splice(+dx.dataset.i,1)[0];dedit=-1;saveDict();toast('«'+v+'» удалено из справочника');return}
+  if(t.id==='acc-add'){const em=$('#acc-e').value.trim().toLowerCase(),r=$('#acc-r').value;if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){toast('Введите почту');return}FBX.setRole(em,r).then(()=>toast('Доступ выдан: '+em)).catch(e=>toast('Не сохранено: '+(e.code||e.message)));return}
+  const arm=t.closest('[data-accrm]');if(arm){if(!arm.dataset.sure){arm.dataset.sure=1;arm.textContent='Точно убрать?';return}FBX.delRole(arm.dataset.accrm).then(()=>toast('Доступ убран')).catch(e=>toast(e.code||e.message));return}
   const rk=t.closest('[data-rk]');if(rk){rep.k=rk.dataset.rk;render();return}
   const rp=t.closest('[data-rp]');if(rp){const y=new Date().getFullYear(),m=String(new Date().getMonth()+1).padStart(2,'0');rep.from=rp.dataset.rp==='m'?y+'-'+m+'-01':y+'-01-01';rep.to='';render();return}
   if(t.id==='rword'||t.id==='rcopy'){const D=repData(rep.k),h=repDoc(D);if(t.id==='rcopy')copyDoc(h);else saveDoc(D.t,fd(today()),h);return}
@@ -952,51 +958,73 @@ function loadSample(){
   addEventListener('scroll',e=>{if(el&&!pop.contains(e.target))place()},true);
   addEventListener('resize',place);
 }
-/* ---------- Supabase (GitHub Pages) ---------- */
-function loadScript(src){return new Promise((ok,no)=>{const t=document.createElement('script');t.src=src;t.onload=ok;t.onerror=()=>no(new Error('не загрузилась библиотека базы (нужен интернет)'));document.head.append(t)})}
-function supaDb(sb){
-  const split=path=>{const a=path.split('/');return {col:a.slice(0,-1).join('/'),id:a[a.length-1]}};
-  let cache=new Map(),ready=false,tm=null;const subs=[];
-  const fire=x=>{if(x.col){const docs=[...cache.values()].filter(r=>r.col===x.col).map(r=>({id:r.id,data:()=>r.data}));x.cb({docs,metadata:{fromCache:false}})}else{const r=cache.get(x.path);x.cb({exists:!!r,data:()=>r?r.data:undefined,metadata:{fromCache:false}})}};
-  const emit=()=>{clearTimeout(tm);tm=setTimeout(()=>{for(const x of subs)try{fire(x)}catch(e){}},60)};
-  async function loadAll(){const all=[];for(let from=0;;from+=500){const {data,error}=await sb.from('docs').select('path,col,id,data').order('path').range(from,from+499);if(error)throw error;all.push(...data);if(data.length<500)break}cache=new Map(all.map(r=>[r.path,r]));ready=true;emit()}
-  async function refetch(path){const {data}=await sb.from('docs').select('path,col,id,data').eq('path',path).maybeSingle();if(data)cache.set(path,data);else cache.delete(path);emit()}
-  const fails=[];
-  loadAll().catch(e=>{for(const f of fails)f(e)});
-  sb.channel('docs-all').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{if(p.eventType==='DELETE'){if(p.old&&p.old.path){cache.delete(p.old.path);emit()}}else if(p.new&&p.new.path)refetch(p.new.path)}).subscribe();
-  setInterval(()=>{if(document.visibilityState==='visible')loadAll().catch(()=>{})},60000);
-  const on=(x,cb,fail)=>{x.cb=cb;subs.push(x);if(fail)fails.push(fail);if(ready)fire(x);return ()=>{const i=subs.indexOf(x);if(i>=0)subs.splice(i,1)}};
-  const err=e=>{const m=String(e&&e.message||e);const o=new Error(m);o.code=/row-level security|permission|JWT/i.test(m)?'invalid_argument':'';return o};
+/* ---------- Firebase (GitHub Pages): вход через Google, как в проекте проверки RAID ---------- */
+const FSDK='https://www.gstatic.com/firebasejs/10.12.2/';
+const IROLES={admin:'Администратор',editor:'Редактор',viewer:'Наблюдатель'};
+let ACC=null;
+function fbDb(F,db,pre){
+  const ref=p=>{const a=p.split('/');a[0]=pre+a[0];return a.join('/')};
+  const dec=s=>{const v=s.data();if(!v)return undefined;if(typeof v.json==='string'){try{return JSON.parse(v.json)}catch(e){return {}}}return v};
+  const wrapE=e=>{const o=new Error(e&&e.message||String(e));o.code=e&&e.code==='permission-denied'?'invalid_argument':(e&&e.code)||'';return o};
   return {
-    collection:col=>({onSnapshot:(cb,fail)=>on({col},cb,fail)}),
-    doc:path=>({
-      onSnapshot:(cb,fail)=>on({path},cb,fail),
-      async set(obj){const {col,id}=split(path);const row={path,col,id,data:obj,updated_at:new Date().toISOString()};const {error}=await sb.from('docs').upsert(row);if(error)throw err(error);cache.set(path,row);emit()},
-      async delete(){const {error}=await sb.from('docs').delete().eq('path',path);if(error)throw err(error);cache.delete(path);emit()}
+    collection:p=>({onSnapshot:(cb,fail)=>F.onSnapshot(F.collection(db,ref(p)),s=>cb({docs:s.docs.map(d=>({id:d.id,data:()=>dec(d)})),metadata:{fromCache:s.metadata.fromCache}}),fail)}),
+    doc:p=>({
+      onSnapshot:(cb,fail)=>F.onSnapshot(F.doc(db,ref(p)),s=>cb({exists:s.exists(),data:()=>dec(s),metadata:{fromCache:s.metadata.fromCache}}),fail),
+      set:obj=>F.setDoc(F.doc(db,ref(p)),{json:JSON.stringify(obj),at:new Date().toISOString(),by:(window.FBX||{}).email||''}).catch(e=>{throw wrapE(e)}),
+      delete:()=>F.deleteDoc(F.doc(db,ref(p))).catch(e=>{throw wrapE(e)})
     })
   };
 }
-async function supaConnect(){
-  const C=window.SUPA;$('#mode').textContent='Подключение к общей базе…';
-  await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js');
-  const sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true}});
-  let {data:{session}}=await sb.auth.getSession();
-  if(!session){
-    const L=$('#login'),f=$('#lgf');L.classList.add('on');f.email.focus();
-    session=await new Promise(done=>{f.onsubmit=async e=>{e.preventDefault();$('#lgerr').textContent='';const b=f.querySelector('button');b.disabled=true;const {data,error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.pw.value});b.disabled=false;if(error){$('#lgerr').textContent=/invalid/i.test(error.message)?'Неверная почта или пароль':error.message;return}f.pw.value='';L.classList.remove('on');done(data.session)}});
-  }
-  sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT')location.reload()});
-  const u=session.user&&session.user.email||'';
-  $('#mode').insertAdjacentHTML('afterend',`<span class="mode">${esc(u)} <button type="button" class="linkbtn" id="logout">Выйти</button></span>`);
-  $('#logout').onclick=()=>sb.auth.signOut();
-  return supaDb(sb);
+function gate(h){const L=$('#login');L.innerHTML=`<div class="lbx"><h1>IT-оборудование</h1>${h}</div>`;L.classList.add('on')}
+async function fbConnect(){
+  const C=window.FB;$('#mode').textContent='Подключение…';gate('<p class="note">Загрузка…</p>');
+  let A,F,AP;
+  try{[AP,A,F]=await Promise.all([import(FSDK+'firebase-app.js'),import(FSDK+'firebase-auth.js'),import(FSDK+'firebase-firestore.js')])}
+  catch(e){gate('<p class="err">Не удалось загрузить модуль входа. Проверьте интернет и обновите страницу.</p>');return null}
+  const app=AP.initializeApp(C,'itp'),auth=A.getAuth(app),db=F.getFirestore(app);auth.languageCode='ru';
+  const msg=e=>({'auth/invalid-credential':'Неверная почта или пароль','auth/wrong-password':'Неверная почта или пароль','auth/user-not-found':'Неверная почта или пароль','auth/too-many-requests':'Слишком много попыток. Подождите несколько минут','auth/popup-closed-by-user':'Окно входа закрыто','auth/cancelled-popup-request':'Окно входа закрыто','auth/popup-blocked':'Браузер заблокировал окно входа: разрешите всплывающие окна для этого сайта','auth/unauthorized-domain':'Этот адрес не разрешён в настройках Firebase (Authentication → Settings → Authorized domains)','auth/network-request-failed':'Нет связи с сервером входа'})[e&&e.code]||(e&&e.message)||String(e);
+  const out=()=>A.signOut(auth).then(()=>location.reload());
+  const form=err=>{
+    gate(`<p class="note" style="margin:0">Войдите, чтобы открыть систему. Доступ выдаёт администратор.</p><button type="button" class="hot" id="lg-g">Войти через Google</button><div class="or">или по почте и паролю</div><form id="lgf"><label>Почта<input type="email" name="email" autocomplete="username" required></label><label>Пароль<input type="password" name="pw" autocomplete="current-password" required></label><button type="submit">Войти</button></form><button type="button" class="linkbtn" id="lg-r" style="align-self:flex-start">Забыли пароль?</button><p class="err" id="lgerr" role="alert">${esc(err||'')}</p>`);
+    const er=t=>$('#lgerr').textContent=t;
+    $('#lg-g').onclick=()=>{const pr=new A.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});A.signInWithPopup(auth,pr).catch(e=>er(msg(e)))};
+    $('#lgf').onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,e.target.email.value.trim(),e.target.pw.value).catch(x=>er(msg(x)))};
+    $('#lg-r').onclick=()=>{const em=$('#lgf').email.value.trim();if(!em){er('Введите почту, затем нажмите «Забыли пароль?»');return}A.sendPasswordResetEmail(auth,em).then(()=>er('Если такая учётная запись есть, письмо для смены пароля отправлено')).catch(x=>er(msg(x)))};
+  };
+  return new Promise(done=>{let started=false;
+    A.onAuthStateChanged(auth,async u=>{
+      if(started){if(!u)location.reload();return}
+      if(!u){form();return}
+      if(!u.emailVerified){gate(`<p>Почта <b>${esc(u.email)}</b> ещё не подтверждена. Откройте письмо со ссылкой подтверждения, затем обновите страницу.</p><button type="button" id="lg-s">Отправить письмо ещё раз</button><button type="button" class="ghost" id="lg-o">Выйти</button><p class="err" id="lgerr"></p>`);$('#lg-s').onclick=()=>A.sendEmailVerification(u).then(()=>$('#lgerr').textContent='Письмо отправлено').catch(e=>$('#lgerr').textContent=msg(e));$('#lg-o').onclick=out;return}
+      const em=u.email.toLowerCase();let role='';
+      try{const r=await F.getDoc(F.doc(db,(C.prefix||'itp_')+'roles',em));role=r.exists()?r.data().role:''}catch(e){}
+      if(!IROLES[role]){try{const r=await F.getDoc(F.doc(db,'roles',em));if(r.exists()&&r.data().role==='admin')role='admin'}catch(e){}}
+      if(!IROLES[role]){gate(`<p>У учётной записи <b>${esc(em)}</b> нет доступа к системе. Попросите администратора добавить эту почту.</p><button type="button" class="ghost" id="lg-o">Выйти</button>`);$('#lg-o').onclick=out;return}
+      started=true;$('#login').classList.remove('on');$('#login').innerHTML='';
+      const rcol=(C.prefix||'itp_')+'roles';
+      window.FBX={email:em,name:u.displayName||em,role,
+        setRole:(e,r)=>F.setDoc(F.doc(db,rcol,e),{role:r,by:em,at:new Date().toISOString()}),
+        delRole:e=>F.deleteDoc(F.doc(db,rcol,e))};
+      if(role==='admin')F.onSnapshot(F.collection(db,rcol),s=>{ACC=s.docs.map(d=>({email:d.id,role:d.data().role})).sort((a,b)=>a.email<b.email?-1:1);if(view==='nastroiki'&&!$('#setf')?.contains(document.activeElement))render()},()=>{ACC=[]});
+      $('#mode').insertAdjacentHTML('afterend',`<span class="mode">${esc(u.displayName||em)} · ${IROLES[role]} <button type="button" class="linkbtn" id="logout">Выйти</button></span>`);
+      $('#logout').onclick=out;
+      done(fbDb(F,db,C.prefix||'itp_'));
+    });
+  });
+}
+function accSection(){
+  if(!window.FBX||FBX.role!=='admin')return '';
+  const L=ACC||[];
+  return `<section class="panel" style="margin-top:16px"><h2>Доступ к системе</h2><p class="note">Кто может входить через Google или по почте. Администратор: всё, включая настройки и доступ. Редактор: заявки, реестр, сотрудники, справочники. Наблюдатель: только просмотр. Администраторы проверки RAID тоже входят как администраторы.</p>
+<div class="tools"><input id="acc-e" type="email" placeholder="почта@gmail.com" aria-label="Почта"><select id="acc-r" aria-label="Роль">${Object.entries(IROLES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select><button type="button" id="acc-add">Дать доступ</button></div>
+<table class="list"><thead><tr><th>Почта</th><th>Роль</th><th></th></tr></thead><tbody>${ACC===null?'<tr><td colspan="3">Загрузка…</td></tr>':L.map(a=>`<tr><td>${esc(a.email)}${a.email===FBX.email?' (вы)':''}</td><td>${esc(IROLES[a.role]||a.role)}</td><td>${a.email===FBX.email?'':`<button type="button" class="warn" data-accrm="${esc(a.email)}" style="min-height:34px">Убрать доступ</button>`}</td></tr>`).join('')||'<tr><td colspan="3">Пока никого. Добавьте почту выше.</td></tr>'}</tbody></table></section>`;
 }
 S.dict=clone(DICT0);
-if(!window.SUPA)loadLocal();route();
-$('#mode').textContent=window.SUPA?'Подключение…':'Данные хранятся в этом браузере';
+if(!window.FB)loadLocal();route();
+$('#mode').textContent=window.FB?'Подключение…':'Данные хранятся в этом браузере';
 (async()=>{
   let x=null;
-  if(window.SUPA&&window.SUPA.url){try{x=await supaConnect()}catch(e){$('#mode').textContent='Общая база недоступна: '+(e.message||e);return}}
+  if(window.FB&&window.FB.apiKey){try{x=await fbConnect()}catch(e){$('#mode').textContent='Общая база недоступна: '+(e.message||e);return}}
   else{try{x=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){}}
   if(!x)return;
   db=x;$('#mode').textContent='Подключение к общей базе…';
@@ -1004,7 +1032,7 @@ $('#mode').textContent=window.SUPA?'Подключение…':'Данные х�
   let got={};
   const ok=()=>{if(got.r&&got.a&&got.s){clearTimeout(tmr);$('#mode').textContent='Общая база: изменения видят все с доступом'}};
   const re=()=>{if($('#paper')?.dataset.edited)return;if(view==='shtat'&&$('#stf')?.contains(document.activeElement))return;if(view==='z'&&(dirty||$('#sform')?.contains(document.activeElement)))return;if($('#dlg').classList.contains('on'))return;render()};
-  const fail=()=>{clearTimeout(tmr);$('#mode').textContent='Общая база недоступна'};
+  const fail=e=>{clearTimeout(tmr);$('#mode').textContent='Общая база недоступна';if(e&&e.code==='permission-denied')toast('Нет доступа к базе. Администратору: добавьте правила Firestore из файла firestore-rules-itp.txt',10000)};
   S.reqs={};S.assets={};S.staff={};S.tpl={};S.dict=clone(DICT0);S.org=clone(ORG0);
   db.collection('requests').onSnapshot(s=>{S.reqs=Object.fromEntries(s.docs.map(z=>[z.id,Object.assign(clone(z.data()),{id:z.id})]));if(!s.metadata.fromCache)got.r=1;ok();re()},fail);
   db.collection('assets').onSnapshot(s=>{S.assets=Object.fromEntries(s.docs.map(z=>[z.id,Object.assign(clone(z.data()),{id:z.id})]));if(!s.metadata.fromCache)got.a=1;ok();re()},fail);
