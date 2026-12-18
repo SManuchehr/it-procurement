@@ -208,7 +208,7 @@ input[data-dl]{padding-right:34px;background-image:url("data:image/svg+xml,%3Csv
   <a class="brand" href="#doska">IT-оборудование</a>
   <nav id="nav"><a href="#doska" data-v="doska">Заявки</a><a href="#reestr" data-v="reestr">Реестр активов</a><a href="#shtat" data-v="shtat">Сотрудники</a><a href="#otchety" data-v="otchety">Отчёты</a><a href="#spravochnik" data-v="spravochnik">Справочники</a><a href="#nastroiki" data-v="nastroiki">Настройки</a></nav>
   <span class="mode" id="mode">Загрузка данных…</span>
-  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-4</span>
+  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-5</span>
 </header>
 <main id="app" class="band"><div class="wrap"><h1>Закупка и выдача IT-оборудования</h1><p>Загрузка…</p></div></main>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt"><div class="box" id="dlgbox"></div></div>
@@ -984,17 +984,21 @@ async function fbConnect(){
   const app=AP.initializeApp(C,'itp'),auth=A.getAuth(app),db=F.getFirestore(app);auth.languageCode='ru';
   const msg=e=>({'auth/invalid-credential':'Неверная почта или пароль','auth/wrong-password':'Неверная почта или пароль','auth/user-not-found':'Неверная почта или пароль','auth/too-many-requests':'Слишком много попыток. Подождите несколько минут','auth/popup-closed-by-user':'Окно входа закрыто','auth/cancelled-popup-request':'Окно входа закрыто','auth/popup-blocked':'Браузер заблокировал окно входа: разрешите всплывающие окна для этого сайта','auth/unauthorized-domain':'Этот адрес не разрешён в настройках Firebase (Authentication → Settings → Authorized domains)','auth/network-request-failed':'Нет связи с сервером входа'})[e&&e.code]||(e&&e.message)||String(e);
   const out=()=>A.signOut(auth).then(()=>location.reload());
+  let redirErr='';const rr=A.getRedirectResult(auth).catch(e=>{redirErr=msg(e)+(e&&e.code?' ('+e.code+')':'')});
+  const gprov=()=>{const pr=new A.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});return pr};
   const form=err=>{
-    gate(`<p class="note" style="margin:0">Войдите, чтобы открыть систему. Доступ выдаёт администратор.</p><button type="button" class="hot" id="lg-g">Войти через Google</button><div class="or">или по почте и паролю</div><form id="lgf"><label>Почта<input type="email" name="email" autocomplete="username" required></label><label>Пароль<input type="password" name="pw" autocomplete="current-password" required></label><button type="submit">Войти</button></form><button type="button" class="linkbtn" id="lg-r" style="align-self:flex-start">Забыли пароль?</button><p class="err" id="lgerr" role="alert">${esc(err||'')}</p>`);
+    gate(`<p class="note" style="margin:0">Войдите, чтобы открыть систему. Доступ выдаёт администратор.</p><button type="button" class="hot" id="lg-g">Войти через Google</button><button type="button" class="linkbtn" id="lg-gr" style="align-self:center">Окно не открывается? Войти через Google в этой вкладке</button><div class="or">или по почте и паролю</div><form id="lgf"><label>Почта<input type="email" name="email" autocomplete="username" required></label><label>Пароль<input type="password" name="pw" autocomplete="current-password" required></label><button type="submit">Войти</button></form><button type="button" class="linkbtn" id="lg-r" style="align-self:flex-start">Забыли пароль?</button><p class="err" id="lgerr" role="alert">${esc(err||'')}</p>`);
     const er=t=>$('#lgerr').textContent=t;
-    $('#lg-g').onclick=()=>{const pr=new A.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});er('Открывается окно Google. Если его не видно, разрешите всплывающие окна для этого сайта (значок в адресной строке) и нажмите ещё раз.');A.signInWithPopup(auth,pr).then(()=>er('')).catch(e=>er(msg(e)+(e&&e.code?' ('+e.code+')':'')))};
+    const redir=()=>{er('Переход на страницу входа Google…');A.signInWithRedirect(auth,gprov()).catch(e=>er(msg(e)+(e&&e.code?' ('+e.code+')':'')))};
+    $('#lg-g').onclick=()=>{er('Открывается окно Google…');A.signInWithPopup(auth,gprov()).then(()=>er('')).catch(e=>{if(e&&['auth/popup-blocked','auth/operation-not-supported-in-this-environment','auth/web-storage-unsupported'].includes(e.code)){redir();return}er(msg(e)+(e&&e.code?' ('+e.code+')':''))})};
+    $('#lg-gr').onclick=redir;
     $('#lgf').onsubmit=e=>{e.preventDefault();A.signInWithEmailAndPassword(auth,e.target.email.value.trim(),e.target.pw.value).catch(x=>er(msg(x)+(x&&x.code?' ('+x.code+')':'')))};
     $('#lg-r').onclick=()=>{const em=$('#lgf').email.value.trim();if(!em){er('Введите почту, затем нажмите «Забыли пароль?»');return}A.sendPasswordResetEmail(auth,em).then(()=>er('Если такая учётная запись есть, письмо для смены пароля отправлено')).catch(x=>er(msg(x)))};
   };
   return new Promise(done=>{let started=false;
     A.onAuthStateChanged(auth,async u=>{
       if(started){if(!u)location.reload();return}
-      if(!u){form();return}
+      if(!u){await rr;form(redirErr);return}
       if(!u.emailVerified){gate(`<p>Почта <b>${esc(u.email)}</b> ещё не подтверждена. Откройте письмо со ссылкой подтверждения, затем обновите страницу.</p><button type="button" id="lg-s">Отправить письмо ещё раз</button><button type="button" class="ghost" id="lg-o">Выйти</button><p class="err" id="lgerr"></p>`);$('#lg-s').onclick=()=>A.sendEmailVerification(u).then(()=>$('#lgerr').textContent='Письмо отправлено').catch(e=>$('#lgerr').textContent=msg(e));$('#lg-o').onclick=out;return}
       const em=u.email.toLowerCase();let role='';const diag=[];
       try{const r=await F.getDoc(F.doc(db,(C.prefix||'itp_')+'roles',em));role=r.exists()?r.data().role:'';diag.push((C.prefix||'itp_')+'roles: '+(r.exists()?'роль «'+role+'»':'записи нет'))}catch(e){diag.push((C.prefix||'itp_')+'roles: '+(e.code||e.message))}
