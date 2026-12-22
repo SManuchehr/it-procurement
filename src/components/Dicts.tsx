@@ -1,11 +1,13 @@
 // Reference lists: two-pane editor with search, rename, delete, bulk add and values found in data.
 import { useRef, useState } from 'react';
+import { ArrowDownAZ, Pencil, Plus, Trash2 } from 'lucide-react';
 import { S, saveDict, toast } from '../lib/store';
 import { dictList } from '../lib/logic';
 import { norm } from '../lib/util';
 import { DICTS } from '../lib/model';
 import { Confirm } from './bits';
-import { btn, cx, empty, head, headText, note, panel } from '../ui';
+import { canEdit } from './nav';
+import { btn, cx, empty, head, note, panel } from '../ui';
 
 /** How often each value occurs in assets, requests and staff. */
 function dictUse() {
@@ -24,12 +26,11 @@ function Hl({ v, q }: { v: string; q: string }) {
   if (!q) return <>{v}</>;
   const i = norm(v).indexOf(norm(q));
   if (i < 0) return <>{v}</>;
-  return <>{v.slice(0, i)}<mark className="rounded-[2px] bg-acc/30 text-inherit">{v.slice(i, i + q.length)}</mark>{v.slice(i + q.length)}</>;
+  return <>{v.slice(0, i)}<mark className="rounded-[2px] bg-waitbg text-inherit">{v.slice(i, i + q.length)}</mark>{v.slice(i + q.length)}</>;
 }
 
-const small = 'min-h-9 px-3 text-sm';
-const dtab = 'w-full border-collapse [&_td]:border-b [&_td]:border-b-rule [&_td]:px-2 [&_td]:py-1.5 [&_tr:hover_td]:bg-soft '
-  + '[&_th]:border-b [&_th]:border-b-rule [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-mute';
+const dtab = 'w-full border-collapse [&_td]:border-t [&_td]:border-t-rule [&_td]:px-2 [&_td]:py-1 [&_tr:hover_td]:bg-soft '
+  + '[&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-mute';
 
 let savedK = 'types';
 
@@ -61,16 +62,17 @@ export function Dicts() {
 
   return (
     <>
-      <div className={head}><div className={headText}><h1>Справочники</h1><p className={note}>Значения отсюда появляются в выпадающих списках форм. Сотрудники ведутся во вкладке «Сотрудники».</p></div></div>
-      <div className="grid grid-cols-[250px_1fr] items-start gap-5 max-md:grid-cols-1">
-        <nav className="sticky top-3 flex flex-col flex-wrap gap-1 max-md:static max-md:flex-row max-md:overflow-x-auto" aria-label="Справочники">
-          {DICTS.map(([k, l]) => <button key={k} type="button" aria-current={k === dk} className={cx('justify-between border-transparent text-left max-md:flex-none', k === dk ? 'font-bold' : 'bg-transparent font-medium text-ink hover:bg-soft')} onClick={() => pick(k)}><span>{l}</span><span className="text-xs tabular-nums opacity-75">{(S.dict[k] || []).length}</span></button>)}
+      <div className={head}><div><h1>Справочники</h1><p className={cx(note, 'mt-1')}>Значения для выпадающих списков в формах.</p></div></div>
+      <div className="grid grid-cols-[210px_minmax(0,760px)] items-start gap-5 max-lg:grid-cols-1">
+        <nav className="sticky top-4 flex flex-col gap-1 max-lg:static max-lg:flex-row max-lg:flex-wrap" aria-label="Справочники">
+          {DICTS.map(([k, l]) => <button key={k} type="button" aria-current={k === dk ? 'page' : undefined} className={cx('justify-between border-transparent px-3 text-left', k === dk ? 'bg-sel text-accink hover:bg-sel' : 'bg-transparent font-normal hover:bg-rule/50')} onClick={() => pick(k)}><span>{l}</span><span className="text-xs tabular-nums opacity-75">{(S.dict[k] || []).length}</span></button>)}
         </nav>
         <section className={panel}>
-          <h2>{lab} <small className={note}>{L.length}</small></h2>
+          <h2 className="mb-3">{lab}</h2>
+          <fieldset disabled={!canEdit()}>
           <form className="mb-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = nv.trim(); if (!v) return; if (!add([v])) { toast('Уже есть в списке'); return; } toast('«' + v + '» добавлено'); setNv(''); newRef.current?.focus(); }}>
             <input ref={newRef} className="w-auto flex-1" value={nv} onChange={(e) => setNv(e.target.value)} placeholder="Новое значение и Enter" aria-label={'Добавить: ' + lab} autoComplete="off" />
-            <button type="submit" className="flex-none">Добавить</button>
+            <button type="submit" className={cx(btn.hot, 'flex-none')}><Plus size={16} />Добавить</button>
           </form>
           <details className="mb-3.5">
             <summary className="cursor-pointer py-1 text-sm font-semibold text-accink">Добавить списком (по одному в строке)</summary>
@@ -78,15 +80,15 @@ export function Dicts() {
             <button type="button" onClick={() => { const n = add(bulk.split(/\r?\n|;/)); toast(n ? 'Добавлено: ' + n : 'Новых значений нет'); if (n) setBulk(''); }}>Добавить все строки</button>
           </details>
           {extra.length > 0 && (
-            <div className="mb-3.5 rounded-lg border-[1.5px] border-dashed border-rule px-3 py-2.5">
-              <b>Встречаются в данных, но нет в справочнике: {extra.length}</b>{' '}
-              <button type="button" className={cx(btn.ghost, 'ml-2 min-h-8.5')} onClick={() => toast('Добавлено: ' + add(extra))}>Добавить все</button>
-              <div className="mt-2 flex flex-wrap gap-1.5">{extra.map((v) => <span key={v} className="inline-flex items-center gap-0.5 rounded-full bg-soft py-0.5 pr-0.5 pl-3 text-sm">{v}<button type="button" className="min-h-7.5 rounded-full border-0 bg-transparent px-2.5 text-xs text-accink" aria-label={'Добавить ' + v} onClick={() => { add([v]); toast('Добавлено'); }}>+ добавить</button></span>)}</div>
+            <div className="mb-4 rounded-lg bg-soft px-4 py-3">
+              <span className="font-medium">Есть в данных, но нет в справочнике: {extra.length}</span>{' '}
+              <button type="button" className={cx(btn.link, 'ml-2')} onClick={() => toast('Добавлено: ' + add(extra))}>Добавить все</button>
+              <div className="mt-2 flex flex-wrap gap-1.5">{extra.map((v) => <span key={v} className="inline-flex items-center rounded-full border border-rule bg-card pl-3">{v}<button type="button" className="size-8 min-h-8! rounded-full border-0 bg-transparent p-0 text-accink" aria-label={'Добавить ' + v} onClick={() => { add([v]); toast('Добавлено'); }}><Plus size={16} /></button></span>)}</div>
             </div>
           )}
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <input type="search" className="w-auto flex-[1_1_220px]" placeholder="Поиск в справочнике" value={dq} onChange={(e) => { setDq(e.target.value); setEdit(-1); }} aria-label="Поиск" />
-            <button type="button" className={btn.ghost} onClick={() => { S.dict[dk] = L.slice().sort((a, b) => a.localeCompare(b, 'ru')); setEdit(-1); saveDict(); toast('Отсортировано'); }}>Сортировать А–Я</button>
+            <button type="button" className={btn.quiet} onClick={() => { S.dict[dk] = L.slice().sort((a, b) => a.localeCompare(b, 'ru')); setEdit(-1); saveDict(); toast('Отсортировано'); }}><ArrowDownAZ size={16} />Сортировать А–Я</button>
           </div>
           {!L.length ? <p className={empty}>Пока пусто. Добавьте первое значение выше.</p> : !rows.length ? <p className={empty}>Ничего не найдено</p> : (
             <table className={dtab}>
@@ -96,10 +98,10 @@ export function Dicts() {
                   <tr key={i}>
                     <td className="w-10 text-mute tabular-nums">{i + 1}</td>
                     <td colSpan={3}>
-                      <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); rename(i); }}>
-                        <input autoFocus className="min-h-9 px-2 py-[5px]" value={ren} onChange={(e) => setRen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEdit(-1); }} onFocus={(e) => e.target.select()} aria-label="Новое название" />
-                        <button type="submit">Сохранить</button>
-                        <button type="button" className={btn.ghost} onClick={() => setEdit(-1)}>Отмена</button>
+                      <form className="flex gap-1.5 py-1" onSubmit={(e) => { e.preventDefault(); rename(i); }}>
+                        <input autoFocus value={ren} onChange={(e) => setRen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEdit(-1); }} onFocus={(e) => e.target.select()} aria-label="Новое название" />
+                        <button type="submit" className={btn.hot}>Сохранить</button>
+                        <button type="button" onClick={() => setEdit(-1)}>Отмена</button>
                       </form>
                     </td>
                   </tr>
@@ -107,16 +109,17 @@ export function Dicts() {
                   <tr key={i}>
                     <td className="w-10 text-mute tabular-nums">{i + 1}</td>
                     <td><Hl v={v} q={dq} /></td>
-                    <td className="w-[150px] text-xs whitespace-nowrap text-mute max-md:hidden">{use.get(v) ? 'в данных: ' + use.get(v) : <span className="opacity-60">не используется</span>}</td>
+                    <td className="w-[150px] text-xs whitespace-nowrap text-mute max-md:hidden">{use.get(v) ? 'в данных: ' + use.get(v) : 'не используется'}</td>
                     <td className="w-[1%] text-right whitespace-nowrap">
-                      <button type="button" className={cx(btn.ghost, small)} onClick={() => { setEdit(i); setRen(v); }}>Изменить</button>{' '}
-                      <Confirm className={cx(btn.warn, small)} aria-label={'Удалить ' + v} ask="Точно?" onConfirm={() => { const list = L.slice(); list.splice(i, 1); S.dict[dk] = list; setEdit(-1); saveDict(); toast('«' + v + '» удалено из справочника'); }}>Удалить</Confirm>
+                      <button type="button" className={btn.icon} aria-label={'Изменить ' + v} title="Изменить" onClick={() => { setEdit(i); setRen(v); }}><Pencil size={16} /></button>
+                      <Confirm className="min-h-9 min-w-9 border-transparent bg-transparent px-2 text-mute hover:bg-badbg hover:text-bad" title="Удалить" aria-label={'Удалить ' + v} ask="Точно удалить?" onConfirm={() => { const list = L.slice(); list.splice(i, 1); S.dict[dk] = list; setEdit(-1); saveDict(); toast('«' + v + '» удалено из справочника'); }}><Trash2 size={16} /></Confirm>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
+          </fieldset>
         </section>
       </div>
     </>

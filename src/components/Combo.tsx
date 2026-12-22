@@ -23,7 +23,7 @@ function Mark({ v, q }: { v: string; q: string }) {
   return <>{v.slice(0, i)}<mark className="bg-transparent font-semibold text-accink">{v.slice(i, i + q.length)}</mark>{v.slice(i + q.length)}</>;
 }
 
-const opt = 'cursor-pointer rounded-md px-3 py-[9px] text-base leading-[1.3] hover:bg-soft';
+const opt = 'cursor-pointer rounded-md px-2.5 py-2 leading-[1.3] hover:bg-soft';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'list'> & { list: string; value: string; onChange: (v: string) => void };
 
@@ -86,11 +86,11 @@ export function Combo({ list, value, onChange, className = 'pr-8.5', ...rest }: 
         }}
       />
       {open && !rest.disabled && createPortal(
-        <div id="cbpop" className="z-20 overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-ink bg-card p-1 text-ink shadow-[0_10px_28px_rgba(0,0,0,.28)]" role="listbox" ref={pop} style={{ position: 'fixed', ...pos }} onMouseDown={(e) => e.preventDefault()}>
+        <div id="cbpop" className="z-20 overflow-y-auto overscroll-contain rounded-lg border border-rule bg-card p-1 text-ink shadow-pop" role="listbox" ref={pop} style={{ position: 'fixed', ...pos }} onMouseDown={(e) => e.preventDefault()}>
           {items.length
-            ? items.map((v, i) => <div key={v + i} className={cx(opt, i === idx && 'bg-soft')} role="option" aria-selected={i === idx} onClick={() => pick(v)}><Mark v={v} q={raw} /></div>)
-            : <div className="px-3 py-[9px] text-sm text-mute">{all.length ? 'Нет совпадений.' : 'Список пока пуст.'}{key && !raw ? ' Начните печатать, чтобы добавить новое значение.' : ''}</div>}
-          {canAdd && <div className={cx(opt, 'mt-0.5 border-t border-t-rule font-semibold text-accink', idx === items.length && 'bg-soft')} role="option" aria-selected={idx === items.length} onClick={addNew}>+ Добавить «{raw}» в справочник</div>}
+            ? items.map((v, i) => <div key={v + i} className={cx(opt, i === idx && 'bg-sel')} role="option" aria-selected={i === idx} onClick={() => pick(v)}><Mark v={v} q={raw} /></div>)
+            : <div className="px-2.5 py-2 text-mute">{all.length ? 'Нет совпадений.' : 'Список пока пуст.'}{key && !raw ? ' Начните печатать, чтобы добавить новое значение.' : ''}</div>}
+          {canAdd && <div className={cx(opt, 'mt-0.5 border-t border-t-rule font-semibold text-accink', idx === items.length && 'bg-sel')} role="option" aria-selected={idx === items.length} onClick={addNew}>+ Добавить «{raw}» в справочник</div>}
         </div>,
         document.body,
       )}

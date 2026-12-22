@@ -1,14 +1,16 @@
-// Movement dialog: return, transfer, repair, write-off of one asset with its act; also edits the asset card.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+// Side panel of one asset: movements (return, transfer, repair, write-off) with the act, the editable card, history.
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { S, put, toast } from '../lib/store';
 import { applyMove } from '../lib/logic';
 import { moveDoc, saveDoc } from '../lib/docs';
 import { fillTpl, mvData, mvId } from '../lib/templates';
-import { clone, fd, today } from '../lib/util';
+import { clone, fd, nk, today } from '../lib/util';
 import { aName, COND, MOVEDOC, MOVES, TECH_STATES, type Asset, type Move } from '../lib/model';
+import { AssetTag, Drawer, Inv } from './bits';
 import { Combo } from './Combo';
+import { canEdit } from './nav';
 import { Paper, type PaperHandle } from './Paper';
-import { acts, btn, cx, formGrid, lbl, note, panel, work } from '../ui';
+import { acts, btn, cx, formGrid, lbl, note, panel } from '../ui';
 
 let cur: { id: string; hist?: number } | null = null;
 const subs = new Set<() => void>();
@@ -17,31 +19,32 @@ export function openMove(id: string, hist?: number) { cur = { id, hist }; emitDl
 export function closeMove() { cur = null; emitDlg(); }
 const useDlg = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => cur);
 
-const blankMove = () => ({ a: MOVES[0], d: today(), state: TECH_STATES[0], emp: '', pos: '', dept: '', why: '', com: '' });
+/** Movements that make sense for the current status. */
+const FOR: Record<string, string[]> = {
+  'Выдан': [MOVES[0], MOVES[1], MOVES[2], MOVES[4]], 'На складе': [MOVES[1], MOVES[2], MOVES[4]], 'В ремонте': [MOVES[3], MOVES[0], MOVES[4]], 'Списан': [],
+};
+const NAME: Record<string, string> = { [MOVES[0]]: 'Вернуть на склад', [MOVES[1]]: 'Передать сотруднику', [MOVES[2]]: 'В ремонт', [MOVES[3]]: 'Принять из ремонта', [MOVES[4]]: 'Списать' };
+const blankMove = (a: Asset) => ({ a: (FOR[a.status] || MOVES)[0] || MOVES[0], d: today(), state: TECH_STATES[0], emp: '', pos: '', dept: '', why: '', com: '' });
 const cardOf = (a: Asset) => ({ type: a.type || a.name || '', vendor: a.vendor || '', model: a.model || '', cond: a.cond || 'Новый', params: a.params || '', sn: a.sn || '', war: a.war || '' });
 
 export function MoveDialog() {
-  const dlg = useDlg();
-  useEffect(() => {
-    if (!dlg) return;
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') closeMove(); };
-    document.addEventListener('keydown', k);
-    return () => document.removeEventListener('keydown', k);
-  }, [!!dlg]);
-  const a = dlg && S.assets[dlg.id];
+  const dlg = useDlg(), a = dlg && S.assets[dlg.id];
+  if (!a) return null;
   return (
-    <div id="dlg" className={cx('fixed inset-0 z-8 overflow-auto bg-[rgba(3,20,28,.55)] p-4', !a && 'hidden')} role="dialog" aria-modal="true" aria-labelledby="dlgt" onClick={(e) => { if ((e.target as HTMLElement).id === 'dlg') closeMove(); }}>
-      {a && <Body key={a.id + '/' + (dlg!.hist ?? '')} a={a} hist={dlg!.hist} />}
-    </div>
+    <Drawer wide key={a.id} onClose={closeMove} title={<span className="flex flex-wrap items-center gap-2.5"><Inv>{a.inv}</Inv>{aName(a)}<AssetTag a={a} /></span>}
+      sub={[a.holder && 'У сотрудника: ' + a.holder + (a.dept ? ', ' + a.dept : ''), a.sn && 'S/N ' + a.sn, a.war && 'гарантия до ' + fd(a.war)].filter(Boolean).join(' · ')}>
+      <Body key={dlg!.hist ?? ''} a={a} hist={dlg!.hist} />
+    </Drawer>
   );
 }
 
 function Body({ a, hist }: { a: Asset; hist?: number }) {
-  const [m, setM] = useState(blankMove);
+  const ed = canEdit(), can = ed ? FOR[a.status] || MOVES : [];
+  const [m, setM] = useState(() => blankMove(a));
   const [card, setCard] = useState(() => cardOf(a));
-  const [shown, setShown] = useState<number | undefined>(hist);
-  const paper = useRef<PaperHandle>(null), closeBtn = useRef<HTMLButtonElement>(null);
-  useEffect(() => { closeBtn.current?.focus(); }, []);
+  const [shown, setShown] = useState<number | undefined>(hist ?? (can.length ? undefined : (a.hist || []).reduce<number | undefined>((z, h, i) => (MOVEDOC[h.a] ? i : z), undefined)));
+  const [tab, setTab] = useState<'move' | 'card' | 'hist'>(hist !== undefined || !can.length ? 'hist' : 'move');
+  const paper = useRef<PaperHandle>(null);
 
   const preview: Move = (() => { const mv: Move = { ...m }; applyMove(clone(a), mv); return mv; })();
   const doc: Move = shown !== undefined && a.hist[shown] ? a.hist[shown] : preview;
@@ -68,46 +71,54 @@ function Body({ a, hist }: { a: Asset; hist?: number }) {
     saveDoc(t, doc.no || a.inv, paper.current?.html() || moveDoc(a, doc));
   };
 
+  const T = (k: typeof tab, l: string) => <button type="button" role="tab" aria-selected={tab === k} className={cx('min-h-9 rounded-md border-transparent px-4', tab === k ? 'bg-card shadow-[0_1px_2px_rgb(12_18_40/.2)] hover:bg-card' : 'bg-transparent text-mute')} onClick={() => { setTab(k); if (k === 'move') setShown(undefined); }}>{l}</button>;
+  const withDoc = tab === 'move' || (tab === 'hist' && shown !== undefined && !!MOVEDOC[a.hist[shown]?.a]);
+
   return (
-    <div className="mx-auto my-[2vh] max-w-[1100px] rounded-xl bg-bg p-[clamp(16px,2.4vw,28px)] text-ink">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div><h2 id="dlgt">{a.inv}: {aName(a)}</h2><p className={note}>S/N {a.sn} — {a.status}{a.holder ? ', ' + a.holder : ''}</p></div>
-        <button type="button" className={btn.ghost} ref={closeBtn} onClick={closeMove}>Закрыть</button>
-      </div>
-      <div className={work}>
-        <div className="grid content-start gap-4">
+    <>
+      <div className="mb-4 inline-flex gap-1 rounded-lg bg-rule/70 p-1" role="tablist" aria-label="Карточка актива">{can.length > 0 && T('move', 'Движение')}{T('card', 'Карточка')}{T('hist', 'История')}</div>
+      <div className={cx('grid items-start gap-4', withDoc ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'max-w-[680px]')}>
+        {tab === 'move' && (
           <form className={cx(panel, formGrid)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            <label className="col-span-full"><span className={lbl}>Действие</span><select value={m.a} onChange={(e) => setF('a', e.target.value)}>{MOVES.map((x) => <option key={x}>{x}</option>)}</select></label>
+            <div className="col-span-full"><span className={lbl}>Что происходит с оборудованием</span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Действие">{can.map((x) => <button key={x} type="button" aria-pressed={m.a === x} className={cx('px-3', m.a === x && 'border-acc bg-sel text-accink hover:bg-sel')} onClick={() => setF('a', x)}>{NAME[x] || x}</button>)}</div>
+            </div>
+            {transfer && <>
+              <label className="col-span-full"><span className={lbl}>Новый пользователь</span><Combo list="dl-emps" value={m.emp} onChange={(v) => { const p = Object.values(S.staff).find((z) => z.name && nk(z.name) === nk(v)); setM({ ...m, emp: v, pos: p?.pos || m.pos }); setShown(undefined); }} /></label>
+              <label><span className={lbl}>Должность</span><Combo list="dl-pos" value={m.pos} onChange={(v) => setF('pos', v)} /></label>
+              <label><span className={lbl}>Подразделение</span><Combo list="dl-depts" value={m.dept} onChange={(v) => setF('dept', v)} /></label>
+            </>}
             <label><span className={lbl}>Дата</span><input type="date" value={m.d} onChange={(e) => setF('d', e.target.value)} /></label>
             <label><span className={lbl}>Техническое состояние</span><select value={m.state} onChange={(e) => setF('state', e.target.value)}>{TECH_STATES.map((x) => <option key={x}>{x}</option>)}</select></label>
-            {transfer && <>
-              <label><span className={lbl}>Новый пользователь</span><Combo list="dl-emps" value={m.emp} onChange={(v) => setF('emp', v)} /></label>
-              <label><span className={lbl}>Должность</span><Combo list="dl-pos" value={m.pos} onChange={(v) => setF('pos', v)} /></label>
-              <label className="col-span-full"><span className={lbl}>Подразделение</span><Combo list="dl-depts" value={m.dept} onChange={(v) => setF('dept', v)} /></label>
-            </>}
-            <label className="col-span-full"><span className={lbl}>Причина</span><input value={m.why} placeholder="Увольнение, замена, поломка…" onChange={(e) => setF('why', e.target.value)} /></label>
+            <label className="col-span-full"><span className={lbl}>Причина</span><input value={m.why} placeholder="Увольнение, замена, поломка" onChange={(e) => setF('why', e.target.value)} /></label>
             <label className="col-span-full"><span className={lbl}>{m.a === 'Списание' ? 'Члены комиссии (через запятую)' : 'Присутствовали (через запятую)'}</span><input value={m.com} onChange={(e) => setF('com', e.target.value)} /></label>
-            <div className={cx(acts, 'mt-1.5')}><button type="submit" className={btn.hot}>Оформить и сформировать акт</button></div>
-            <div className="col-span-full mt-3.5 text-sm"><b>История</b>
-              <ul>{H.map((h, i) => (
-                <li key={i} className="mb-1.5">{fd(h.d)} — {h.a}{h.txt ? ': ' + h.txt : ''}{MOVEDOC[h.a] && <> <button type="button" className={btn.link} onClick={() => setShown(H.length - 1 - i)}>акт</button></>}</li>
-              ))}</ul>
-            </div>
+            <div className={acts}><button type="submit" className={btn.hot}>Оформить и сформировать акт</button></div>
           </form>
-          <form className={cx(panel, formGrid)} onSubmit={(e) => { e.preventDefault(); saveCard(); }}>
-            <h2 className="col-span-full">Карточка оборудования</h2>
-            <label><span className={lbl}>Тип оборудования</span><Combo list="dl-types" value={card.type} onChange={(v) => setCard({ ...card, type: v })} /></label>
-            <label><span className={lbl}>Производитель</span><Combo list="dl-vendors" value={card.vendor} onChange={(v) => setCard({ ...card, vendor: v })} /></label>
-            <label><span className={lbl}>Модель</span><input value={card.model} onChange={(e) => setCard({ ...card, model: e.target.value })} /></label>
-            <label><span className={lbl}>Состояние</span><select value={card.cond} onChange={(e) => setCard({ ...card, cond: e.target.value })}>{COND.map((c) => <option key={c}>{c}</option>)}</select></label>
-            <label className="col-span-full"><span className={lbl}>Параметры</span><input value={card.params} placeholder="CPU Ultra 7 256V/16GB/1TB/FHD+/16″" onChange={(e) => setCard({ ...card, params: e.target.value })} /></label>
-            <label><span className={lbl}>Серийный номер</span><input value={card.sn} onChange={(e) => setCard({ ...card, sn: e.target.value })} /></label>
-            <label><span className={lbl}>Гарантия до</span><input type="date" value={card.war} onChange={(e) => setCard({ ...card, war: e.target.value })} /></label>
-            <div className={cx(acts, 'mt-1.5')}><button type="submit">Сохранить карточку</button></div>
+        )}
+        {tab === 'card' && (
+          <form className={panel} onSubmit={(e) => { e.preventDefault(); saveCard(); }}>
+            <fieldset disabled={!ed} className={formGrid}>
+              <label><span className={lbl}>Тип оборудования</span><Combo list="dl-types" value={card.type} onChange={(v) => setCard({ ...card, type: v })} /></label>
+              <label><span className={lbl}>Производитель</span><Combo list="dl-vendors" value={card.vendor} onChange={(v) => setCard({ ...card, vendor: v })} /></label>
+              <label><span className={lbl}>Модель</span><input value={card.model} onChange={(e) => setCard({ ...card, model: e.target.value })} /></label>
+              <label><span className={lbl}>Состояние</span><select value={card.cond} onChange={(e) => setCard({ ...card, cond: e.target.value })}>{COND.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label className="col-span-full"><span className={lbl}>Параметры</span><input value={card.params} placeholder="CPU Ultra 7 256V/16GB/1TB/FHD+/16″" onChange={(e) => setCard({ ...card, params: e.target.value })} /></label>
+              <label><span className={lbl}>Серийный номер</span><input value={card.sn} onChange={(e) => setCard({ ...card, sn: e.target.value })} /></label>
+              <label><span className={lbl}>Гарантия до</span><input type="date" value={card.war} onChange={(e) => setCard({ ...card, war: e.target.value })} /></label>
+              {ed && <div className={acts}><button type="submit" className={btn.hot}>Сохранить карточку</button></div>}
+            </fieldset>
           </form>
-        </div>
-        <Paper ref={paper} resetKey={shown ?? 'preview'} html={moveDoc(a, doc)} onDownload={dl} title={MOVEDOC[doc.a] || doc.a} />
+        )}
+        {tab === 'hist' && (
+          <section className={panel}>
+            {!H.length ? <p className="text-mute">Движений пока не было.</p> : <ul className="m-0 grid list-none gap-3 p-0">{H.map((h, i) => {
+              const at = H.length - 1 - i;
+              return <li key={i} className="flex gap-3"><span className="w-20 shrink-0 text-mute tabular-nums">{fd(h.d)}</span><span className="flex-1">{h.a}{h.txt && <span className={cx(note, 'block')}>{h.txt}</span>}</span>{MOVEDOC[h.a] && <button type="button" className={btn.link} aria-pressed={shown === at} onClick={() => setShown(at)}>{shown === at ? 'акт показан' : 'показать акт'}</button>}</li>;
+            })}</ul>}
+          </section>
+        )}
+        {withDoc && <Paper ref={paper} resetKey={(shown ?? 'preview') + m.a} html={moveDoc(a, doc)} onDownload={dl} title={MOVEDOC[doc.a] || doc.a} />}
       </div>
-    </div>
+    </>
   );
 }

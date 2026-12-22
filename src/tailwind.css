@@ -6,20 +6,33 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 
 @theme {
-  /* Colours: ice ground, deep ink, hot pink only for what needs action now. light-dark() follows the theme. */
-  --color-bg: light-dark(#dff1f7, #06222e);
-  --color-ink: light-dark(#06222e, #e3f3f9);
-  --color-card: light-dark(#ffffff, #0b3040);
-  --color-rule: light-dark(#a9cfdc, #24566a);
-  --color-mute: light-dark(#3a5f6e, #9cc3d1);
-  --color-acc: #ff2e7e;
-  --color-accink: light-dark(#c4004f, #ff6fa3);
-  --color-ok: light-dark(#08754f, #55d6a6);
-  --color-soft: light-dark(#eef8fb, #0f3a4c);
-  --color-desk: light-dark(#c9e4ee, #041a24);
+  /* Colours. Stamp-ink blue is for the main action and the current place; amber waits, red is late or broken, green is done. */
+  --color-bg: light-dark(#f3f4f8, #10141f);
+  --color-card: light-dark(#ffffff, #191e2c);
+  --color-soft: light-dark(#eef0f6, #222939);
+  --color-sel: light-dark(#e5e9fd, #283260);
+  --color-ink: light-dark(#181d2e, #e7eaf3);
+  --color-mute: light-dark(#59617a, #a0a8bf);
+  --color-rule: light-dark(#dde0ea, #2e3549);
+  --color-field: light-dark(#8790a8, #68728f);
+  --color-acc: light-dark(#2f45b8, #4a61dc);
+  --color-acchov: light-dark(#24379b, #5a70e6);
+  --color-accink: light-dark(#2a3fae, #a9b8ff);
+  --color-ok: light-dark(#0b6847, #7bdcb0);
+  --color-okbg: light-dark(#dcf2e7, #143a2c);
+  --color-wait: light-dark(#855000, #f3c274);
+  --color-waitbg: light-dark(#fcefd4, #40300f);
+  --color-bad: light-dark(#b0281f, #ffa199);
+  --color-badbg: light-dark(#fde6e4, #4a1e1c);
+  --color-desk: light-dark(#e4e7ef, #0b0e16);
+  /* The side menu is dark in both themes. */
+  --color-side: #161c31;
+  --color-sidehov: #232b47;
+  --color-sidesel: #33407a;
+  --color-sidetext: #c3c9dc;
+  --color-sidemute: #929bb8;
 
-  --font-title: "Sofia Sans Condensed", "Arial Narrow", Arial, sans-serif;
-  --font-sans: Inter, system-ui, "Segoe UI", Arial, sans-serif;
+  --font-sans: "Golos Text", system-ui, "Segoe UI", Arial, sans-serif;
 
   /* Font sizes only; line height is inherited or set with leading-*. */
   --text-*: initial;
@@ -27,23 +40,21 @@
   --text-xs: 13px;
   --text-sm: 14px;
   --text-base: 15px;
-  --text-lg: 16px;
+  --text-lg: 17px;
   --text-xl: 20px;
-  --text-2xl: 22px;
-  --text-3xl: 24px;
-  --text-4xl: 26px;
-  --text-5xl: 28px;
+  --text-2xl: 24px;
 
   /* Used as max-*: max-sm is "600px and narrower". */
   --breakpoint-*: initial;
   --breakpoint-xs: 421px;
   --breakpoint-sm: 601px;
   --breakpoint-md: 761px;
-  --breakpoint-lg: 1001px;
-  --breakpoint-xl: 1101px;
-  --breakpoint-2xl: 1181px;
+  --breakpoint-lg: 1101px;
+  --breakpoint-xl: 1201px;
+  --breakpoint-2xl: 1441px;
 
-  --background-image-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a9aa3' stroke-width='2'/%3E%3C/svg%3E");
+  --shadow-pop: 0 12px 32px -8px rgb(12 18 40 / .35);
+  --background-image-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%237b849c' stroke-width='1.75'/%3E%3C/svg%3E");
 }
 
 /* dark: follows the system theme or data-theme on <html>. */
@@ -53,27 +64,39 @@
 }
 
 @layer base {
-  :root { color-scheme: light dark; }
+  :root { color-scheme: light dark; accent-color: var(--color-acc); scrollbar-color: var(--color-field) transparent; }
   :root[data-theme=light] { color-scheme: light; }
   :root[data-theme=dark] { color-scheme: dark; }
   * { @apply box-border min-w-0; }
+  ::selection { background: var(--color-sel); color: var(--color-ink); }
   html, body { @apply m-0; }
-  body { @apply overflow-x-clip bg-bg font-sans text-lg leading-normal text-ink; }
-  a { color: inherit; }
-  h1, h2 { @apply m-0 font-title leading-[1.05] font-extrabold tracking-[-0.01em]; }
-  h1 { @apply text-[clamp(32px,4.6vw,48px)] text-balance; }
-  h2 { @apply mb-3 text-4xl; }
+  body { @apply bg-bg font-sans text-sm leading-normal text-ink; }
+  a { @apply text-accink underline-offset-3; }
+  h1, h2, h3 { @apply m-0 leading-tight font-semibold text-balance; }
+  h1 { @apply text-2xl tracking-[-0.015em]; }
+  h2 { @apply text-lg; }
+  h3 { @apply text-base; }
+  p { @apply m-0; }
   fieldset { @apply m-0 border-0 p-0; }
-  legend { @apply mb-1.5 p-0 text-xs font-semibold; }
+  legend { @apply mb-1.5 p-0 text-xs font-medium text-mute; }
+  svg { @apply shrink-0; }
 
-  /* A plain <button> is the filled one; other looks are in ui.ts (btn). */
+  /* A plain <button> is the secondary one; other looks are in ui.ts (btn). */
   button {
     font: inherit;
-    @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border-2 border-ink bg-ink px-4 py-0 font-semibold text-bg disabled:cursor-default disabled:opacity-40;
+    @apply inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-field bg-card px-3.5 py-0 font-medium text-ink transition-colors duration-100 hover:bg-soft disabled:cursor-default disabled:opacity-45;
   }
   input, select, textarea {
     font: inherit;
-    @apply min-h-11 w-full rounded-md border-[1.5px] border-rule bg-card px-2.5 py-[9px] text-lg text-ink disabled:opacity-70;
+    @apply min-h-9 w-full rounded-lg border border-field bg-card px-2.5 py-1.5 text-ink placeholder:text-mute placeholder:opacity-100 disabled:border-rule disabled:bg-soft disabled:opacity-100;
   }
-  :is(button, a, input, select, textarea):focus-visible { @apply outline-3 outline-offset-2 outline-acc; }
+  input[type=checkbox], input[type=radio] { @apply min-h-0; }
+  :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible { @apply outline-2 outline-offset-2 outline-acc; }
+  :is(input, select, textarea):focus-visible { @apply outline-offset-0; }
+
+  /* Fingers need bigger targets; 16px keeps iOS from zooming into fields. */
+  @media (pointer: coarse) {
+    button, select, textarea, input:not([type=checkbox], [type=radio]) { min-height: 44px; }
+    input, select, textarea { font-size: 16px; }
+  }
 }
