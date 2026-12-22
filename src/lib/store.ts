@@ -114,7 +114,7 @@ export function attachDb(x: Db) {
   const fail = (e: any) => {
     clearTimeout(tmr);
     setMode('Общая база недоступна' + (e && e.code ? ' (' + e.code + ')' : ''));
-    if (e && e.code === 'permission-denied') toast('Нет доступа к базе. Администратору: добавьте правила Firestore из файла firestore-rules-itp.txt', 10000);
+    if (e && e.code === 'permission-denied') toast('Нет доступа к базе. Администратору: опубликуйте правила Firestore из файла firestore.rules', 10000);
   };
   const map = (s: DbSnap) => Object.fromEntries(s.docs.map((z) => [z.id!, Object.assign(clone(z.data()), { id: z.id })]));
   S.reqs = {}; S.assets = {}; S.staff = {}; S.tpl = {}; S.dict = clone(DICT0); S.org = clone(ORG0);

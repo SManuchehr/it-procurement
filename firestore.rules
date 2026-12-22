@@ -1,0 +1,28 @@
+// Правила Firestore для «IT-оборудование: закупка и выдача» (отдельный проект Firebase).
+// Firebase Console → Firestore Database → Rules: замените весь текст этим файлом и нажмите Publish.
+// Первый администратор создаётся вручную: коллекция roles, документ с ID = почта строчными буквами, поле role = admin.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null && request.auth.token.email_verified == true; }
+    function email() { return request.auth.token.email.lower(); }
+    function rolePath() { return /databases/$(database)/documents/roles/$(email()); }
+    function role() { return exists(rolePath()) ? get(rolePath()).data.role : ''; }
+    function admin() { return signed() && role() == 'admin'; }
+    function editor() { return signed() && role() in ['admin', 'editor']; }
+    function reader() { return signed() && role() in ['admin', 'editor', 'viewer']; }
+
+    match /roles/{id} {
+      allow read: if signed() && (id == email() || admin());
+      allow write: if admin();
+    }
+    match /requests/{id} { allow read: if reader(); allow write: if editor(); }
+    match /assets/{id}   { allow read: if reader(); allow write: if editor(); }
+    match /staff/{id}    { allow read: if reader(); allow write: if editor(); }
+    match /settings/{id} {
+      allow read: if reader();
+      allow write: if admin() || (id == 'dicts' && editor());
+    }
+    match /settings/org/templates/{id} { allow read: if reader(); allow write: if admin(); }
+  }
+}

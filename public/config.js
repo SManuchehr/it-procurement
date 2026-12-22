@@ -1,13 +1,11 @@
-// Общая база и вход: Firebase-проект, общий с «Проверкой RAID» (check-raid-and-disk-platform).
-// Это публичные настройки веб-приложения Firebase, они не секретные: доступ защищают правила Firestore.
-// Данные этого приложения лежат в отдельных коллекциях с префиксом itp_.
-// Чтобы работать только в браузере без общей базы, замените всё ниже на: window.FB = null;
+// Общая база и вход: отдельный проект Firebase navtech-it-assets.
+// Эти значения не секретные: доступ ограничивают правила (firestore.rules) и роли в приложении.
+// window.FB = null — работа без общей базы, данные только в этом браузере.
 window.FB = {
-  apiKey: "AIzaSyBLI0aJ8iDmb--tZlvv6DXBK4Bpn0KQbBc",
+  apiKey: "AIzaSyBHMal9QWEsxim5Q8oi5CqxwYGvCPPj7vk",
   authDomain: "smanuchehr.github.io",  // страницы входа на том же сайте: /__/auth/ (репозиторий SManuchehr.github.io)
-  projectId: "check-raid-and-disk-platform",
-  storageBucket: "check-raid-and-disk-platform.firebasestorage.app",
-  messagingSenderId: "442152332220",
-  appId: "1:442152332220:web:71c205a7d962dcefb699b9",
-  prefix: "itp_"
+  projectId: "navtech-it-assets",
+  storageBucket: "navtech-it-assets.firebasestorage.app",
+  messagingSenderId: "232002785152",
+  appId: "1:232002785152:web:7876b5bdeb23e86139fb65"
 };

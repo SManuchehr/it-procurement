@@ -23,7 +23,7 @@ function Access() {
   return (
     <section className={cx(panel, 'mt-4')}>
       <h2>Доступ к системе</h2>
-      <p className={note}>Кто может входить через Google или по почте. Администратор: всё, включая настройки и доступ. Редактор: заявки, реестр, сотрудники, справочники. Наблюдатель: только просмотр. Администраторы проверки RAID тоже входят как администраторы.</p>
+      <p className={note}>Кто может входить через Google или по почте. Администратор: всё, включая настройки и доступ. Редактор: заявки, реестр, сотрудники, справочники. Наблюдатель: только просмотр.</p>
       <div className={tools}>
         <input type="email" className={toolField} placeholder="почта@gmail.com" aria-label="Почта" value={em} onChange={(e) => setEm(e.target.value)} />
         <select className={toolField} aria-label="Роль" value={role} onChange={(e) => setRole(e.target.value)}>{Object.entries(IROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>

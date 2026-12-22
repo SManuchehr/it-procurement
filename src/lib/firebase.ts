@@ -1,4 +1,4 @@
-// Firebase: Google / email sign-in (as in the RAID check project) and the shared Firestore database.
+// Firebase: Google / email sign-in and the shared Firestore database.
 import { useSyncExternalStore } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
@@ -47,7 +47,7 @@ export const resetPassword = (email: string) => sendPasswordResetEmail(auth, ema
 export const resendVerification = () => (user ? sendEmailVerification(user) : Promise.resolve());
 export const logout = () => signOut(auth).then(() => location.reload());
 
-/** Map app paths (requests/…, settings/org/templates/…) to prefixed collections; docs are stored as JSON text. */
+/** Map app paths (requests/…, settings/org/templates/…) to collections (with an optional name prefix); docs are stored as JSON text. */
 function fbDb(db: Firestore, pre: string): Db {
   const ref = (p: string) => { const a = p.split('/'); a[0] = pre + a[0]; return a.join('/'); };
   const dec = (v: any) => { if (!v) return undefined; if (typeof v.json === 'string') { try { return JSON.parse(v.json); } catch { return {}; } } return v; };
@@ -64,7 +64,7 @@ function fbDb(db: Firestore, pre: string): Db {
 
 /** Sign in, check the role, and resolve with the database once the user has access. */
 export function connectFirebase(C: FbConfig): Promise<Db> {
-  const app = initializeApp(C, 'itp'), db = getFirestore(app), pre = C.prefix || 'itp_';
+  const app = initializeApp(C, 'itp'), db = getFirestore(app), pre = C.prefix || '';
   auth = getAuth(app); auth.languageCode = 'ru';
   let redirErr = '';
   const rr = getRedirectResult(auth).catch((e) => { redirErr = authMsg(e); });
@@ -79,10 +79,6 @@ export function connectFirebase(C: FbConfig): Promise<Db> {
       let role = '';
       try { const r = await getDoc(doc(db, pre + 'roles', em)); role = r.exists() ? r.data().role : ''; diag.push(pre + 'roles: ' + (r.exists() ? 'роль «' + role + '»' : 'записи нет')); }
       catch (e: any) { diag.push(pre + 'roles: ' + (e.code || e.message)); }
-      if (!IROLES[role]) {
-        try { const r = await getDoc(doc(db, 'roles', em)); diag.push('roles (RAID): ' + (r.exists() ? 'роль «' + r.data().role + '»' : 'записи нет')); if (r.exists() && r.data().role === 'admin') role = 'admin'; }
-        catch (e: any) { diag.push('roles (RAID): ' + (e.code || e.message)); }
-      }
       if (!IROLES[role]) { setGate({ phase: 'denied', email: em, pd: diag.some((x) => /permission-denied/.test(x)), diag: diag.join('; ') }); return; }
       started = true;
       const rcol = pre + 'roles';

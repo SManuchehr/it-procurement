@@ -17,12 +17,16 @@ React 18 + TypeScript, сборка Vite. Публикация на GitHub Pages
 - `npm run typecheck` — проверка типов, `npm run build` — сборка в `dist/`.
 
 ## Вход и общая база (Firebase)
-Используется тот же Firebase-проект, что и в «Проверке RAID» (`check-raid-and-disk-platform`); данные лежат в отдельных коллекциях `itp_*`.
+У приложения свой проект Firebase, настройки — в `public/config.js` (они не секретные: доступ ограничивают правила).
 
 Один раз администратору:
-1. Firebase Console → Firestore Database → Rules: добавьте блок из `firestore-rules-itp.txt` и нажмите Publish.
-2. Войдите на сайт через Google. Администраторы «Проверки RAID» сразу входят как администраторы.
-3. Настройки → «Доступ к системе»: добавьте почты сотрудников и роли (администратор, редактор, наблюдатель).
-4. Настройки → «Загрузить копию»: перенесите данные из резервной копии.
+1. Firestore Database → Rules: замените весь текст содержимым `firestore.rules` и нажмите Publish.
+2. Authentication: включите Google (и Email/Password, если нужен); в Authorized domains добавьте `smanuchehr.github.io`.
+3. Google Cloud → Credentials → OAuth-клиент «Web client»: в Authorized redirect URIs добавьте `https://smanuchehr.github.io/__/auth/handler`.
+4. Firestore Database → Data: создайте коллекцию `roles`, документ с ID = ваша почта строчными буквами, поле `role` (string) = `admin`. Это первый администратор.
+5. Войдите на сайт. Остальным доступ выдаётся в Настройки → «Доступ к системе».
+6. Настройки → «Загрузить копию»: перенесите данные из резервной копии.
+
+Страницы входа `/__/auth/` лежат в репозитории `SManuchehr.github.io`; в его `__/firebase/init.json` должны быть настройки этого же проекта.
 
 Реальные данные сотрудников в репозиторий не попадают: они хранятся в базе.
