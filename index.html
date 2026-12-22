@@ -208,7 +208,7 @@ input[data-dl]{padding-right:34px;background-image:url("data:image/svg+xml,%3Csv
   <a class="brand" href="#doska">IT-оборудование</a>
   <nav id="nav"><a href="#doska" data-v="doska">Заявки</a><a href="#reestr" data-v="reestr">Реестр активов</a><a href="#shtat" data-v="shtat">Сотрудники</a><a href="#otchety" data-v="otchety">Отчёты</a><a href="#spravochnik" data-v="spravochnik">Справочники</a><a href="#nastroiki" data-v="nastroiki">Настройки</a></nav>
   <span class="mode" id="mode">Загрузка данных…</span>
-  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-6</span>
+  <span class="mode" id="ver" title="Версия приложения">версия 18.12.2026-7</span>
 </header>
 <main id="app" class="band"><div class="wrap"><h1>Закупка и выдача IT-оборудования</h1><p>Загрузка…</p></div></main>
 <div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt"><div class="box" id="dlgbox"></div></div>
@@ -217,7 +217,7 @@ input[data-dl]{padding-right:34px;background-image:url("data:image/svg+xml,%3Csv
 <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docxtemplater@3.47.4/build/docxtemplater.js"></script>
-<script src="config.js?v=20261218" onerror="window.FB=window.FB||null"></script>
+<script src="config.js?v=20261218b" onerror="window.FB=window.FB||null"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -925,7 +925,7 @@ function loadSample(){
   const pop=document.createElement('div');pop.id='cbpop';pop.setAttribute('role','listbox');document.body.append(pop);
   let el=null,items=[],idx=-1;
   const conv=root=>{for(const i of (root.querySelectorAll?root.querySelectorAll('input[list]'):[])){i.dataset.dl=i.getAttribute('list');i.removeAttribute('list');i.setAttribute('autocomplete','off');i.setAttribute('role','combobox');i.setAttribute('aria-expanded','false')}};
-  new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1){if(n.matches('input[list]'))conv(n.parentNode);else conv(n)}if(el&&!document.body.contains(el))close()}).observe(document.body,{childList:true,subtree:true});
+  new MutationObserver(ms=>{try{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1||n.tagName==='IFRAME'||n.tagName==='SCRIPT')continue;if(n.matches('input[list]')){if(n.parentNode)conv(n.parentNode)}else conv(n)}if(el&&!document.body.contains(el))close()}catch(e){console.warn('dropdown observer:',e)}}).observe(document.body,{childList:true,subtree:true});
   conv(document);
   const vals=()=>{const dl=document.getElementById(el.dataset.dl);return dl?[...dl.options].map(o=>o.value).filter(Boolean):[]};
   const mark=(v,q)=>{if(!q)return esc(v);const i=v.toLowerCase().indexOf(q.toLowerCase());return i<0?esc(v):esc(v.slice(0,i))+'<mark>'+esc(v.slice(i,i+q.length))+'</mark>'+esc(v.slice(i+q.length))};
