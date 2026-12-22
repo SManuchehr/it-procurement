@@ -1,26 +1,79 @@
-/* Tailwind CSS 4. Preflight (the global reset) is left out on purpose: styles.css has its own base.
-   styles.css sits in the components layer, so Tailwind utilities win over it. */
+/* Tailwind CSS 4: theme tokens and element defaults. Everything else is utility classes in the components;
+   class sets used in several places live in ui.ts.
+   Preflight (the global reset) is left out: the base layer below is written for the browser's own defaults. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
-@import "./styles.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-/* App colours and fonts as utilities: bg-card, text-ink, text-mute, border-rule, bg-acc, font-title… */
-@theme inline {
-  --color-bg: var(--bg);
-  --color-ink: var(--ink);
-  --color-card: var(--card);
-  --color-rule: var(--rule);
-  --color-mute: var(--mute);
-  --color-acc: var(--acc);
-  --color-accink: var(--accink);
-  --color-ok: var(--ok);
-  --color-soft: var(--soft);
+@theme {
+  /* Colours: ice ground, deep ink, hot pink only for what needs action now. light-dark() follows the theme. */
+  --color-bg: light-dark(#dff1f7, #06222e);
+  --color-ink: light-dark(#06222e, #e3f3f9);
+  --color-card: light-dark(#ffffff, #0b3040);
+  --color-rule: light-dark(#a9cfdc, #24566a);
+  --color-mute: light-dark(#3a5f6e, #9cc3d1);
+  --color-acc: #ff2e7e;
+  --color-accink: light-dark(#c4004f, #ff6fa3);
+  --color-ok: light-dark(#08754f, #55d6a6);
+  --color-soft: light-dark(#eef8fb, #0f3a4c);
+  --color-desk: light-dark(#c9e4ee, #041a24);
+
   --font-title: "Sofia Sans Condensed", "Arial Narrow", Arial, sans-serif;
   --font-sans: Inter, system-ui, "Segoe UI", Arial, sans-serif;
+
+  /* Font sizes only; line height is inherited or set with leading-*. */
+  --text-*: initial;
+  --text-2xs: 12px;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 22px;
+  --text-3xl: 24px;
+  --text-4xl: 26px;
+  --text-5xl: 28px;
+
+  /* Used as max-*: max-sm is "600px and narrower". */
+  --breakpoint-*: initial;
+  --breakpoint-xs: 421px;
+  --breakpoint-sm: 601px;
+  --breakpoint-md: 761px;
+  --breakpoint-lg: 1001px;
+  --breakpoint-xl: 1101px;
+  --breakpoint-2xl: 1181px;
+
+  --background-image-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a9aa3' stroke-width='2'/%3E%3C/svg%3E");
 }
-/* dark: follows the system theme or data-theme on <html>, like styles.css. */
+
+/* dark: follows the system theme or data-theme on <html>. */
 @custom-variant dark {
   &:where([data-theme=dark], [data-theme=dark] *) { @slot; }
   @media (prefers-color-scheme: dark) { &:not(:where([data-theme=light], [data-theme=light] *)) { @slot; } }
+}
+
+@layer base {
+  :root { color-scheme: light dark; }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
+  * { @apply box-border min-w-0; }
+  html, body { @apply m-0; }
+  body { @apply overflow-x-clip bg-bg font-sans text-lg leading-normal text-ink; }
+  a { color: inherit; }
+  h1, h2 { @apply m-0 font-title leading-[1.05] font-extrabold tracking-[-0.01em]; }
+  h1 { @apply text-[clamp(32px,4.6vw,48px)] text-balance; }
+  h2 { @apply mb-3 text-4xl; }
+  fieldset { @apply m-0 border-0 p-0; }
+  legend { @apply mb-1.5 p-0 text-xs font-semibold; }
+
+  /* A plain <button> is the filled one; other looks are in ui.ts (btn). */
+  button {
+    font: inherit;
+    @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border-2 border-ink bg-ink px-4 py-0 font-semibold text-bg disabled:cursor-default disabled:opacity-40;
+  }
+  input, select, textarea {
+    font: inherit;
+    @apply min-h-11 w-full rounded-md border-[1.5px] border-rule bg-card px-2.5 py-[9px] text-lg text-ink disabled:opacity-70;
+  }
+  :is(button, a, input, select, textarea):focus-visible { @apply outline-3 outline-offset-2 outline-acc; }
 }

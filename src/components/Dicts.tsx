@@ -5,6 +5,7 @@ import { dictList } from '../lib/logic';
 import { norm } from '../lib/util';
 import { DICTS } from '../lib/model';
 import { Confirm } from './bits';
+import { btn, cx, empty, head, headText, note, panel } from '../ui';
 
 /** How often each value occurs in assets, requests and staff. */
 function dictUse() {
@@ -23,8 +24,12 @@ function Hl({ v, q }: { v: string; q: string }) {
   if (!q) return <>{v}</>;
   const i = norm(v).indexOf(norm(q));
   if (i < 0) return <>{v}</>;
-  return <>{v.slice(0, i)}<mark>{v.slice(i, i + q.length)}</mark>{v.slice(i + q.length)}</>;
+  return <>{v.slice(0, i)}<mark className="rounded-[2px] bg-acc/30 text-inherit">{v.slice(i, i + q.length)}</mark>{v.slice(i + q.length)}</>;
 }
+
+const small = 'min-h-9 px-3 text-sm';
+const dtab = 'w-full border-collapse [&_td]:border-b [&_td]:border-b-rule [&_td]:px-2 [&_td]:py-1.5 [&_tr:hover_td]:bg-soft '
+  + '[&_th]:border-b [&_th]:border-b-rule [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_th]:text-mute';
 
 let savedK = 'types';
 
@@ -56,56 +61,56 @@ export function Dicts() {
 
   return (
     <>
-      <div className="headrow"><div><h1>Справочники</h1><p className="note">Значения отсюда появляются в выпадающих списках форм. Сотрудники ведутся во вкладке «Сотрудники».</p></div></div>
-      <div className="dwrap">
-        <nav className="dnav" aria-label="Справочники">
-          {DICTS.map(([k, l]) => <button key={k} type="button" aria-current={k === dk} onClick={() => pick(k)}><span>{l}</span><span className="cnt">{(S.dict[k] || []).length}</span></button>)}
+      <div className={head}><div className={headText}><h1>Справочники</h1><p className={note}>Значения отсюда появляются в выпадающих списках форм. Сотрудники ведутся во вкладке «Сотрудники».</p></div></div>
+      <div className="grid grid-cols-[250px_1fr] items-start gap-5 max-md:grid-cols-1">
+        <nav className="sticky top-3 flex flex-col flex-wrap gap-1 max-md:static max-md:flex-row max-md:overflow-x-auto" aria-label="Справочники">
+          {DICTS.map(([k, l]) => <button key={k} type="button" aria-current={k === dk} className={cx('justify-between border-transparent text-left max-md:flex-none', k === dk ? 'font-bold' : 'bg-transparent font-medium text-ink hover:bg-soft')} onClick={() => pick(k)}><span>{l}</span><span className="text-xs tabular-nums opacity-75">{(S.dict[k] || []).length}</span></button>)}
         </nav>
-        <section className="panel">
-          <h2>{lab} <small className="note">{L.length}</small></h2>
-          <form className="dadd" onSubmit={(e) => { e.preventDefault(); const v = nv.trim(); if (!v) return; if (!add([v])) { toast('Уже есть в списке'); return; } toast('«' + v + '» добавлено'); setNv(''); newRef.current?.focus(); }}>
-            <input ref={newRef} value={nv} onChange={(e) => setNv(e.target.value)} placeholder="Новое значение и Enter" aria-label={'Добавить: ' + lab} autoComplete="off" />
-            <button type="submit">Добавить</button>
+        <section className={panel}>
+          <h2>{lab} <small className={note}>{L.length}</small></h2>
+          <form className="mb-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = nv.trim(); if (!v) return; if (!add([v])) { toast('Уже есть в списке'); return; } toast('«' + v + '» добавлено'); setNv(''); newRef.current?.focus(); }}>
+            <input ref={newRef} className="w-auto flex-1" value={nv} onChange={(e) => setNv(e.target.value)} placeholder="Новое значение и Enter" aria-label={'Добавить: ' + lab} autoComplete="off" />
+            <button type="submit" className="flex-none">Добавить</button>
           </form>
-          <details className="dmore">
-            <summary>Добавить списком (по одному в строке)</summary>
-            <textarea value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'Например:\nDell\nHP\nLenovo'} />
+          <details className="mb-3.5">
+            <summary className="cursor-pointer py-1 text-sm font-semibold text-accink">Добавить списком (по одному в строке)</summary>
+            <textarea className="my-2 min-h-[110px]" value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'Например:\nDell\nHP\nLenovo'} />
             <button type="button" onClick={() => { const n = add(bulk.split(/\r?\n|;/)); toast(n ? 'Добавлено: ' + n : 'Новых значений нет'); if (n) setBulk(''); }}>Добавить все строки</button>
           </details>
           {extra.length > 0 && (
-            <div className="dfound">
+            <div className="mb-3.5 rounded-lg border-[1.5px] border-dashed border-rule px-3 py-2.5">
               <b>Встречаются в данных, но нет в справочнике: {extra.length}</b>{' '}
-              <button type="button" className="ghost" style={{ minHeight: 34, marginLeft: 8 }} onClick={() => toast('Добавлено: ' + add(extra))}>Добавить все</button>
-              <div className="chips">{extra.map((v) => <span key={v} className="dchip">{v}<button type="button" aria-label={'Добавить ' + v} onClick={() => { add([v]); toast('Добавлено'); }}>+ добавить</button></span>)}</div>
+              <button type="button" className={cx(btn.ghost, 'ml-2 min-h-8.5')} onClick={() => toast('Добавлено: ' + add(extra))}>Добавить все</button>
+              <div className="mt-2 flex flex-wrap gap-1.5">{extra.map((v) => <span key={v} className="inline-flex items-center gap-0.5 rounded-full bg-soft py-0.5 pr-0.5 pl-3 text-sm">{v}<button type="button" className="min-h-7.5 rounded-full border-0 bg-transparent px-2.5 text-xs text-accink" aria-label={'Добавить ' + v} onClick={() => { add([v]); toast('Добавлено'); }}>+ добавить</button></span>)}</div>
             </div>
           )}
-          <div className="dbar">
-            <input type="search" placeholder="Поиск в справочнике" value={dq} onChange={(e) => { setDq(e.target.value); setEdit(-1); }} aria-label="Поиск" />
-            <button type="button" className="ghost" onClick={() => { S.dict[dk] = L.slice().sort((a, b) => a.localeCompare(b, 'ru')); setEdit(-1); saveDict(); toast('Отсортировано'); }}>Сортировать А–Я</button>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <input type="search" className="w-auto flex-[1_1_220px]" placeholder="Поиск в справочнике" value={dq} onChange={(e) => { setDq(e.target.value); setEdit(-1); }} aria-label="Поиск" />
+            <button type="button" className={btn.ghost} onClick={() => { S.dict[dk] = L.slice().sort((a, b) => a.localeCompare(b, 'ru')); setEdit(-1); saveDict(); toast('Отсортировано'); }}>Сортировать А–Я</button>
           </div>
-          {!L.length ? <p className="empty">Пока пусто. Добавьте первое значение выше.</p> : !rows.length ? <p className="empty">Ничего не найдено</p> : (
-            <table className="dtab">
+          {!L.length ? <p className={empty}>Пока пусто. Добавьте первое значение выше.</p> : !rows.length ? <p className={empty}>Ничего не найдено</p> : (
+            <table className={dtab}>
               <thead><tr><th>№</th><th>Значение</th><th>Использование</th><th /></tr></thead>
               <tbody>
                 {rows.map(({ v, i }) => edit === i ? (
                   <tr key={i}>
-                    <td className="n">{i + 1}</td>
+                    <td className="w-10 text-mute tabular-nums">{i + 1}</td>
                     <td colSpan={3}>
-                      <form className="dren" onSubmit={(e) => { e.preventDefault(); rename(i); }}>
-                        <input autoFocus value={ren} onChange={(e) => setRen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEdit(-1); }} onFocus={(e) => e.target.select()} aria-label="Новое название" />
+                      <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); rename(i); }}>
+                        <input autoFocus className="min-h-9 px-2 py-[5px]" value={ren} onChange={(e) => setRen(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEdit(-1); }} onFocus={(e) => e.target.select()} aria-label="Новое название" />
                         <button type="submit">Сохранить</button>
-                        <button type="button" className="ghost" onClick={() => setEdit(-1)}>Отмена</button>
+                        <button type="button" className={btn.ghost} onClick={() => setEdit(-1)}>Отмена</button>
                       </form>
                     </td>
                   </tr>
                 ) : (
                   <tr key={i}>
-                    <td className="n">{i + 1}</td>
+                    <td className="w-10 text-mute tabular-nums">{i + 1}</td>
                     <td><Hl v={v} q={dq} /></td>
-                    <td className="u">{use.get(v) ? 'в данных: ' + use.get(v) : <span style={{ opacity: 0.6 }}>не используется</span>}</td>
-                    <td className="a">
-                      <button type="button" className="ghost" onClick={() => { setEdit(i); setRen(v); }}>Изменить</button>{' '}
-                      <Confirm className="warn" aria-label={'Удалить ' + v} ask="Точно?" onConfirm={() => { const list = L.slice(); list.splice(i, 1); S.dict[dk] = list; setEdit(-1); saveDict(); toast('«' + v + '» удалено из справочника'); }}>Удалить</Confirm>
+                    <td className="w-[150px] text-xs whitespace-nowrap text-mute max-md:hidden">{use.get(v) ? 'в данных: ' + use.get(v) : <span className="opacity-60">не используется</span>}</td>
+                    <td className="w-[1%] text-right whitespace-nowrap">
+                      <button type="button" className={cx(btn.ghost, small)} onClick={() => { setEdit(i); setRen(v); }}>Изменить</button>{' '}
+                      <Confirm className={cx(btn.warn, small)} aria-label={'Удалить ' + v} ask="Точно?" onConfirm={() => { const list = L.slice(); list.splice(i, 1); S.dict[dk] = list; setEdit(-1); saveDict(); toast('«' + v + '» удалено из справочника'); }}>Удалить</Confirm>
                     </td>
                   </tr>
                 ))}
