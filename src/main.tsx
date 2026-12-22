@@ -3,7 +3,7 @@ import { App } from './App';
 import { attachDb, loadLocal, setMode, toast } from './lib/store';
 import { connectFirebase, type FbConfig } from './lib/firebase';
 import { PAPERCSS } from './lib/docs';
-import './styles.css';
+import './tailwind.css';
 
 declare global { interface Window { FB?: FbConfig | null } }
 

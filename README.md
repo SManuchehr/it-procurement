@@ -12,6 +12,7 @@ React 18 + TypeScript, сборка Vite. Публикация на GitHub Pages
 
 - `src/lib/` — данные и правила: этапы (`model.ts`), логика заявок (`logic.ts`), хранилище и синхронизация с базой (`store.ts`), документы (`docs.ts`), шаблоны Word (`templates.ts`), КП (`kp.ts`), отчёты (`reports.ts`), вход и Firestore (`firebase.ts`).
 - `src/components/` — экраны: заявки, заявка, реестр, сотрудники, отчёты, справочники, настройки, диалог движения, вход.
+- `src/tailwind.css` — подключение Tailwind CSS 4 и цвета приложения (`bg-card`, `text-mute`, `border-rule`, `bg-acc`…). Основное оформление — в `src/styles.css`; классы Tailwind имеют приоритет над ним. Общий сброс стилей (preflight) отключён.
 - `public/config.js` — настройки Firebase; `window.FB = null` включает работу без общей базы.
 - `npm run typecheck` — проверка типов, `npm run build` — сборка в `dist/`.
 

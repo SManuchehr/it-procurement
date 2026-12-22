@@ -1,0 +1,26 @@
+/* Tailwind CSS 4. Preflight (the global reset) is left out on purpose: styles.css has its own base.
+   styles.css sits in the components layer, so Tailwind utilities win over it. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "./styles.css" layer(components);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* App colours and fonts as utilities: bg-card, text-ink, text-mute, border-rule, bg-acc, font-title… */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-ink: var(--ink);
+  --color-card: var(--card);
+  --color-rule: var(--rule);
+  --color-mute: var(--mute);
+  --color-acc: var(--acc);
+  --color-accink: var(--accink);
+  --color-ok: var(--ok);
+  --color-soft: var(--soft);
+  --font-title: "Sofia Sans Condensed", "Arial Narrow", Arial, sans-serif;
+  --font-sans: Inter, system-ui, "Segoe UI", Arial, sans-serif;
+}
+/* dark: follows the system theme or data-theme on <html>, like styles.css. */
+@custom-variant dark {
+  &:where([data-theme=dark], [data-theme=dark] *) { @slot; }
+  @media (prefers-color-scheme: dark) { &:not(:where([data-theme=light], [data-theme=light] *)) { @slot; } }
+}
