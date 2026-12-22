@@ -3,3 +3,8 @@ dannye-*.json
 *копия*.json
 _kptest/
 __pycache__/
+
+node_modules/
+dist/
+public/vendor/
+*.tsbuildinfo

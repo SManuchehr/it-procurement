@@ -4,7 +4,16 @@
 
 ## Как открыть
 - В интернете: https://smanuchehr.github.io/it-procurement/ — вход через Google или по почте и паролю.
-- На своём компьютере: запустите `start.cmd`, откроется http://localhost:5180/
+- На своём компьютере: нужен Node.js 20+. Запустите `start.cmd` (или `npm install`, затем `npm run dev`), откроется http://localhost:5180/
+- Без входа, с данными только в этом браузере (для проверки): `npm run dev:local`
+
+## Устройство
+React 18 + TypeScript, сборка Vite. Публикация на GitHub Pages — автоматически при каждом push в `main` (`.github/workflows/pages.yml`).
+
+- `src/lib/` — данные и правила: этапы (`model.ts`), логика заявок (`logic.ts`), хранилище и синхронизация с базой (`store.ts`), документы (`docs.ts`), шаблоны Word (`templates.ts`), КП (`kp.ts`), отчёты (`reports.ts`), вход и Firestore (`firebase.ts`).
+- `src/components/` — экраны: заявки, заявка, реестр, сотрудники, отчёты, справочники, настройки, диалог движения, вход.
+- `public/config.js` — настройки Firebase; `window.FB = null` включает работу без общей базы.
+- `npm run typecheck` — проверка типов, `npm run build` — сборка в `dist/`.
 
 ## Вход и общая база (Firebase)
 Используется тот же Firebase-проект, что и в «Проверке RAID» (`check-raid-and-disk-platform`); данные лежат в отдельных коллекциях `itp_*`.

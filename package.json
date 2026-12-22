@@ -1,0 +1,29 @@
+{
+  "name": "it-procurement",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "postinstall": "node -e \"const f=require('fs');f.mkdirSync('public/vendor',{recursive:true});f.copyFileSync('node_modules/html-docx-js/dist/html-docx.js','public/vendor/html-docx.js')\"",
+    "dev:local": "vite --mode localtest"
+  },
+  "dependencies": {
+    "docxtemplater": "^3.47.4",
+    "firebase": "^10.14.1",
+    "html-docx-js": "^0.3.1",
+    "pizzip": "^3.1.7",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21"
+  }
+}
