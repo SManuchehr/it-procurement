@@ -2,7 +2,7 @@
 import { S, emit, put } from './store';
 import { d, finish, nextNo, prefill, total } from './logic';
 import { addDays, today, uid } from './util';
-import { ST, type Req, type StageData } from './model';
+import { SPEC, ST, type Req, type StageData } from './model';
 
 export function loadSample() {
   const y = new Date().getFullYear(), t = today(), base = nextNo();
@@ -23,6 +23,7 @@ export function loadSample() {
       const x: StageData = n === 1 ? r.d[1] : prefill(r, n);
       const dt = addDays(start, Math.round(n * (p.back ? 1.5 : 1.2))); x.date = dt;
       if (n === 2) Object.assign(x, { mgD: 'Согласовано', fn: 'Турсунов А.', fnD: 'Согласовано', budget: 'Офисная техника, ' + y });
+      if (n === 3) for (const i of x.items) i.price = String(SPEC[i.name][1]);
       if (n === 4) { const tot = total(d(r, 3).items); x.offers = sups.map((s, k) => ({ sup: s, sum: String(Math.round(tot * [1, 0.96, 1.05][k])), days: String([7, 12, 5][k]), war: String([12, 24, 12][k]), note: ['', 'Склад в городе', 'Без НДС'][k] })); x.pick = sups[1]; x.reason = 'Минимальная цена и гарантия 24 месяца'; }
       if (n === 5) { x.dec = 'Согласовано'; x.boss = x.boss || 'Директор'; }
       if (n === 6) { x.dno = 'П-' + (140 + i) + '/' + y; x.ddate = dt; }

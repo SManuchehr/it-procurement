@@ -1,9 +1,9 @@
 // Printable documents of every stage and movement, as HTML for the paper preview and Word.
-import { toast } from './store';
+import { S, toast } from './store';
 import { d, org, reqAssets, rno, total } from './logic';
 import { cur, kpAnalyze, kpNum, kpPosTable } from './kp';
 import { esc, fd, money, safeName, today } from './util';
-import { aName, MOVEDOC, ST, type Asset, type Move, type Req, type StageData } from './model';
+import { aName, hasAct, ISSUE, MOVEDOC, ST, type Asset, type Move, type Req, type StageData } from './model';
 
 export const DOCCSS = "body{font-family:'Times New Roman',Times,serif;font-size:12pt;color:#000}p{margin:0 0 6pt}.org{font-size:10pt;margin-bottom:14pt}h3{text-align:center;font-size:14pt;margin:10pt 0 2pt}.dn{text-align:center;margin:0 0 12pt}table{border-collapse:collapse;width:100%;margin:4pt 0 10pt}td,th{border:1px solid #000;padding:3pt 5pt;vertical-align:top;font-size:11pt;text-align:left}th{background:#eeeeee}table.kv td:first-child{width:38%}table.sg td{border:0;padding:16pt 4pt 0;font-size:11pt}table.sg td.ln{border-bottom:1px solid #000;width:32%}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}.mk{font-weight:bold}";
 /** The same rules scoped to .paper for the on-screen preview. */
@@ -46,19 +46,22 @@ export function docFor(r: Req, n: number, x: StageData): string {
     case 11: { const L = reqAssets(r); return H(title, no, today()) + L.map((z) => `<p class="b">${esc(z.inv)} — ${esc(aName(z))}</p>` + KV([['Тип оборудования', z.type || z.name], ['Производитель', z.vendor], z.model ? ['Модель', z.model] : null, ['Параметры', z.params], ['Серийный номер', z.sn], ['Состояние', z.cond], ['Принято на учёт', fd(z.acc)], ['Гарантия до', fd(z.war)], ['Статус', z.status], ['Пользователь', z.holder ? z.holder + (z.dept ? ', ' + z.dept : '') : '—']]) + `<table><tr><th>Дата</th><th>Событие</th><th>Детали</th></tr>${(z.hist || []).map((h) => `<tr><td>${fd(h.d)}</td><td>${esc(h.a)}</td><td>${esc(h.txt || h.why || '')}</td></tr>`).join('')}</table>`).join('') + P(x.note); }
     case 12: {
       const L = reqAssets(r), mv: [Asset, Move][] = [];
-      for (const z of L) for (const h of z.hist || []) if (MOVEDOC[h.a]) mv.push([z, h]);
-      return mv.length ? mv.map(([z, h]) => moveDoc(z, h)).join('<br style="page-break-before:always">') : H(title, '—', x.date) + '<p>Пока нет оформленных возвратов и списаний. Нажмите «Движение» у единицы оборудования.</p>';
+      for (const z of L) for (const h of z.hist || []) if (hasAct(h) && !mv.some(([, q]) => q.no === h.no && q.with)) mv.push([z, h]);
+      return mv.length ? mv.map(([z, h]) => moveDoc(z, h)).join('<br style="page-break-before:always">') : H(title, '—', x.date) + '<p>Возвратов и списаний пока не было. Оформить их можно в карточке оборудования.</p>';
     }
   }
   return '';
 }
 
+const paren = (...x: (string | undefined)[]) => { const t = x.filter(Boolean).join(', '); return t ? ' (' + esc(t) + ')' : ''; };
+
 /** Act for one movement of an asset (return, transfer, repair, write-off). */
 export function moveDoc(a: Asset, m: Move): string {
-  const f = m.from || {};
-  let body = KV([['Инвентарный номер', a.inv], ['Тип оборудования', a.type || a.name], ['Производитель', a.vendor], a.model ? ['Модель', a.model] : null, ['Параметры', a.params], ['Серийный номер', a.sn], ['Состояние', a.cond], m.a === 'Списание' ? ['Балансовая стоимость', money(a.cost) + ' ' + org().cur] : null, ['Принято на учёт', fd(a.acc)], ['Прежний пользователь', f.holder ? f.holder + (f.dept ? ', ' + f.dept : '') : 'склад']]);
+  const f = m.from || {}, L = m.with ? m.with.map((i) => (i === a.id ? a : S.assets[i])).filter(Boolean) : [a];
+  if (m.a === ISSUE) return H(MOVEDOC[ISSUE], m.no || a.inv, m.d) + `<p>${esc(org().name)} передаёт, а сотрудник ${esc(m.emp)}${paren(m.pos, m.dept)} принимает во временное пользование для выполнения служебных обязанностей следующее оборудование:</p>` + assetTable(L, false) + (m.state ? `<p><b>Техническое состояние:</b> ${esc(m.state)}</p>` : '') + (m.why ? `<p><b>Основание:</b> ${esc(m.why)}</p>` : '') + (m.com ? `<p><b>Присутствовали:</b> ${esc(m.com)}</p>` : '') + '<p>Сотрудник обязуется бережно использовать оборудование и вернуть его при увольнении или замене.</p>' + SG([['Передал (IT-отдел)', org().it], ['Принял', m.emp]]);
+  let body = L.length > 1 ? `<p>Прежний пользователь: ${esc(f.holder) || 'склад'}${paren(f.pos, f.dept)}.</p>` + assetTable(L, false) : KV([['Инвентарный номер', a.inv], ['Тип оборудования', a.type || a.name], ['Производитель', a.vendor], a.model ? ['Модель', a.model] : null, ['Параметры', a.params], ['Серийный номер', a.sn], ['Состояние', a.cond], m.a === 'Списание' ? ['Балансовая стоимость', money(a.cost) + ' ' + org().cur] : null, ['Принято на учёт', fd(a.acc)], ['Прежний пользователь', f.holder ? f.holder + (f.dept ? ', ' + f.dept : '') : 'склад']]);
   let sg: [string, string | undefined][];
-  if (m.a === 'Передача другому сотруднику') { body += `<p>Оборудование передаётся сотруднику <b>${esc(m.emp)}</b> (${esc(m.pos)}, ${esc(m.dept)}).</p>`; sg = [['Сдал', f.holder], ['Принял', m.emp], ['IT-отдел', org().it]]; }
+  if (m.a === 'Передача другому сотруднику') { body += `<p>Оборудование передаётся сотруднику <b>${esc(m.emp)}</b>${paren(m.pos, m.dept)}.</p>`; sg = [['Сдал', f.holder || org().it], ['Принял', m.emp], ['IT-отдел', org().it]]; }
   else if (m.a === 'Возврат на склад') { body += '<p>Оборудование возвращено на склад IT-отдела.</p>'; sg = [['Сдал', f.holder], ['Принял (IT-отдел)', org().it]]; }
   else if (m.a === 'Передача в ремонт') { body += '<p>Оборудование передано в ремонт / сервисный центр.</p>'; sg = [['Передал (IT-отдел)', org().it], ['Принял (сервис)', '']]; }
   else if (m.a === 'Возврат из ремонта') { body += '<p>Оборудование принято из ремонта, работоспособность проверена.</p>'; sg = [['Сдал (сервис)', ''], ['Принял (IT-отдел)', org().it]]; }
@@ -80,6 +83,17 @@ export function download(name: string, data: BlobPart, mime: string) {
     const l = document.createElement('a'); l.href = u; l.download = name; document.body.append(l); l.click(); l.remove();
     setTimeout(() => URL.revokeObjectURL(u), 4000);
   } catch { toast('Скачивание недоступно, используйте «Копировать»'); }
+}
+
+/** Print straight from the browser, without going through Word. */
+export function printDoc(html: string) {
+  const f = document.createElement('iframe');
+  f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.append(f);
+  const w = f.contentWindow!;
+  w.document.open(); w.document.write(wordFile('', html)); w.document.close();
+  w.addEventListener('afterprint', () => setTimeout(() => f.remove(), 500));
+  setTimeout(() => { w.focus(); w.print(); }, 50);
 }
 
 export async function copyDoc(html: string) {

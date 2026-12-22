@@ -6,12 +6,13 @@ import { d, org, reqAssets, rno } from './logic';
 import { kpAnalyze, kpNum } from './kp';
 import { download } from './docs';
 import { fd, money, safeName, today } from './util';
-import { MOVEDOC, MOVES, ST, type Asset, type Move, type Req, type StageData } from './model';
+import { ISSUE, MOVEDOC, MOVES, ST, type Asset, type Move, type Req, type StageData } from './model';
 
 export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export interface TplDoc { id: string; t: string; n?: number; mv?: string }
 export const TPLDOCS: TplDoc[] = ST.map((z) => ({ id: 's' + z.n, t: z.doc, n: z.n } as TplDoc)).concat(MOVES.map((m, i) => ({ id: 'mv' + (i + 1), t: MOVEDOC[m], mv: m })));
-export const mvId = (m: string) => 'mv' + (MOVES.indexOf(m) + 1);
+/** Handing out from stock uses the same act as stage 10. */
+export const mvId = (m: string) => (m === ISSUE ? 's10' : 'mv' + (MOVES.indexOf(m) + 1));
 
 const eqRow = (a: Partial<Asset> & StageData, i: number) => ({ '№': i + 1, 'Инв_номер': a.inv || '', 'Тип': a.type || a.name || '', 'Производитель': a.vendor || '', 'Модель': a.model || '', 'Параметры': a.params || '', 'Серийный_номер': a.sn || '', 'Состояние': a.cond || '', 'Стоимость': a.cost ? money(a.cost) : '' });
 function baseData() { const o = org(); return { 'Организация': o.name, 'Город': o.city, 'Директор': o.dir, 'IT_специалист': o.it, 'Бухгалтер': o.acc, 'Закупки': o.proc, 'HR': o.hr, 'Финансы': o.fin, 'Валюта': o.cur, 'Сегодня': fd(today()) }; }
@@ -32,8 +33,8 @@ export function reqData(r: Req, n: number, x: StageData) {
   });
 }
 export function mvData(a: Asset, m: Move) {
-  const f = m.from || {}, row = eqRow(a, 0);
-  return Object.assign(baseData(), row, { 'Номер': m.no || a.inv, 'Дата': fd(m.d), 'Действие': m.a, 'Причина': m.why || '', 'Техсостояние': m.state || '', 'Комиссия': m.com || '', 'Прежний_пользователь': f.holder || 'склад', 'Прежнее_подразделение': f.dept || '', 'Новый_пользователь': m.emp || '', 'Новая_должность': m.pos || '', 'Новое_подразделение': m.dept || '', 'Сотрудник': m.emp || f.holder || '', 'Оборудование': [row] });
+  const o = org(), f = m.from || {}, row = eqRow(a, 0);
+  return Object.assign(baseData(), row, { 'Номер': m.no || a.inv, 'Дата': fd(m.d), 'Действие': m.a, 'Причина': m.why || '', 'Техсостояние': m.state || '', 'Комиссия': m.com || '', 'Прежний_пользователь': f.holder || 'склад', 'Прежнее_подразделение': f.dept || '', 'Новый_пользователь': m.emp || '', 'Новая_должность': m.pos || '', 'Новое_подразделение': m.dept || '', 'Сотрудник': m.emp || f.holder || '', 'Должность': m.pos || f.pos || '', 'Подразделение': m.dept || f.dept || '', 'Передал': o.it, 'Принял': m.emp || o.it, 'Комментарий': m.why || '', 'Оборудование': (m.with || [a.id]).map((i, k) => eqRow((i === a.id ? a : S.assets[i]) || {}, k)) });
 }
 
 export const TPLKEYS: [string, string][] = [['Организация, Город, Директор, IT_специалист, Бухгалтер, Закупки, HR, Финансы, Валюта, Сегодня', 'из «Настроек»'], ['Номер, Дата, Заявка', 'номер и дата документа, номер заявки'], ['Сотрудник, Должность, Подразделение, Руководитель, Основание, Обоснование, Нужно_к, Требуется', 'из заявки'], ['Передал, Принял, Комментарий', 'этап выдачи и примечание этапа'], ['Поставщик, Сумма, Договор, Накладная', 'закупка'], ['Имя_компьютера, Учётная_запись, Исполнитель', 'подготовка'], ['Инв_номер, Тип, Производитель, Модель, Параметры, Серийный_номер, Состояние, Стоимость', 'одна единица (в актах движения) или поля строки таблицы'], ['{#Оборудование} … {/Оборудование}', 'таблица оборудования: метку {#Оборудование} в первую ячейку строки, {/Оборудование} в последнюю'], ['{#Позиции} …: №, Наименование, Характеристики, Кол, Цена, Сумма', 'таблица ТЗ'], ['{#Предложения} …: Поставщик, Сумма, Срок, Гарантия, Примечание, Выбран', 'таблица КП'], ['{#Чек_лист} …: Операция, Отметка', 'чек-лист подготовки'], ['Действие, Причина, Техсостояние, Комиссия, Прежний_пользователь, Прежнее_подразделение, Новый_пользователь, Новая_должность, Новое_подразделение', 'акты возврата, передачи, ремонта, списания']];

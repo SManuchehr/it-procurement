@@ -13,13 +13,18 @@ export interface Req {
   stage: number; status: string;
   d: Record<number, StageData>;
   done: Record<number, string>;
-  log: [number, string][];
+  /** [time, what happened, who] */
+  log: [number, string, string?][];
+  /** Assets taken from stock instead of buying, and the purchase stages this made unnecessary. */
+  stock?: string[]; skip?: number[];
   sample?: boolean; upd?: number;
 }
 
 export interface Move {
   d: string; a: string; txt?: string; why?: string; note?: string; state?: string; com?: string;
   emp?: string; pos?: string; dept?: string; no?: string;
+  /** Other assets covered by the same act; who recorded it. */
+  with?: string[]; by?: string;
   from?: { holder?: string; pos?: string; dept?: string; status?: string };
 }
 
@@ -30,7 +35,7 @@ export interface Asset {
   hist: Move[]; sample?: boolean; upd?: number;
 }
 
-export interface Person { id: string; n?: string; name?: string; pos?: string; posTj?: string; hired?: string; upd?: number }
+export interface Person { id: string; n?: string; name?: string; pos?: string; posTj?: string; dept?: string; hired?: string; upd?: number }
 
 export interface Tpl { id: string; name: string; size: number; at: string; b64: string }
 
@@ -79,7 +84,11 @@ export const ST: Stage[] = [
 ];
 
 export const MOVES = ['Возврат на склад', 'Передача другому сотруднику', 'Передача в ремонт', 'Возврат из ремонта', 'Списание'];
+/** Handing out from stock. Stage 10 writes the same operation without emp: its act belongs to the request. */
+export const ISSUE = 'Выдача сотруднику';
+export const hasAct = (h?: Move) => !!h && !!MOVEDOC[h.a] && (h.a !== ISSUE || !!h.emp);
 export const MOVEDOC: Record<string, string> = {
+  [ISSUE]: 'Акт приёма-передачи оборудования',
   'Возврат на склад': 'Акт возврата оборудования',
   'Передача другому сотруднику': 'Акт приёма-передачи (перемещения) оборудования',
   'Передача в ремонт': 'Акт передачи оборудования в ремонт',

@@ -25,6 +25,12 @@ export const S = {
   staff: {} as Record<string, Person>,
   tpl: {} as Record<string, Tpl>,
   dict: clone(DICT0) as Dict,
+  /** A new request that has not been saved yet; it gets into reqs (and the database) on the first save. */
+  draft: null as Req | null,
+  /** All data has arrived: until then an empty list means "loading", not "nothing here". */
+  ready: false,
+  /** Writes the server has not confirmed yet. */
+  pending: 0,
   /** Connection status shown in the header. */
   mode: 'Загрузка данных…',
   /** Signed-in account (Firebase only). */
@@ -65,43 +71,55 @@ export function loadLocal() {
     S.dict = Object.assign(clone(DICT0), j.dict || {});
     S.org = Object.assign(clone(ORG0), j.org || {});
   } catch { /* empty or broken storage: start clean */ }
+  S.ready = true;
 }
 function saveLocal() {
-  try { localStorage.setItem(LS, JSON.stringify({ reqs: S.reqs, assets: S.assets, staff: S.staff, tpl: S.tpl, dict: S.dict, org: S.org })); }
-  catch { toast('Браузер не дал сохранить данные'); }
+  try { localStorage.setItem(LS, JSON.stringify({ reqs: S.reqs, assets: S.assets, staff: S.staff, tpl: S.tpl, dict: S.dict, org: S.org })); return true; }
+  catch { toast('Браузер не дал сохранить данные'); return false; }
 }
 
 type Col = 'requests' | 'assets' | 'staff' | 'settings';
 function bag(col: Col): Record<string, any> { return col === 'requests' ? S.reqs : col === 'staff' ? S.staff : S.assets; }
 
-export function put(col: Col, id: string, obj: any): Promise<unknown> {
+/** Count a write until the server answers; resolves to false when it was refused. */
+function track(p: Promise<unknown>, why: (e: any) => string): Promise<boolean> {
+  S.pending++; emit();
+  return p.then(() => true, (e) => { toast(why(e), 8000); return false; }).finally(() => { S.pending--; emit(); });
+}
+/** Say it is saved only after it really is. */
+export function done(p: Promise<boolean> | Promise<boolean>[], msg: string) {
+  if (db && !navigator.onLine) { toast('Нет связи. Сохранится, когда она появится: не закрывайте вкладку', 8000); return; }
+  Promise.all(Array.isArray(p) ? p : [p]).then((r) => { if (r.every(Boolean)) toast(msg); });
+}
+
+/** Save a record; resolves to false when it was not saved (the reason is already on screen). */
+export function put(col: Col, id: string, obj: any): Promise<boolean> {
   obj.upd = Date.now();
   if (col === 'settings') { if (id === 'org') S.org = obj; else S.dict = obj; } else bag(col)[id] = obj;
   emit();
-  if (!db) { saveLocal(); return Promise.resolve(); }
+  if (!db) return Promise.resolve(saveLocal());
   const body = clone(obj), k = col + '/' + id, d = db;
-  queue[k] = (queue[k] || Promise.resolve()).then(() => d.doc(col + '/' + id).set(body)).catch((e) => {
-    toast(e && e.code === 'quota_exceeded' ? 'База заполнена: удалите старые записи' : e && e.code === 'invalid_argument' ? 'Нет прав на изменение данных' : 'Не удалось сохранить, повторите');
-  });
-  return queue[k];
+  const p = track((queue[k] || Promise.resolve()).then(() => d.doc(k).set(body)), (e) =>
+    'Не сохранено: ' + (e?.code === 'resource-exhausted' ? 'исчерпан дневной лимит базы' : e?.code === 'invalid_argument' ? 'нет прав на изменение данных' : 'ошибка базы, повторите'));
+  queue[k] = p;
+  return p;
 }
-export function del(col: Col, id: string): Promise<unknown> {
+export function del(col: Col, id: string): Promise<boolean> {
   delete bag(col)[id]; emit();
-  if (!db) { saveLocal(); return Promise.resolve(); }
-  return db.doc(col + '/' + id).delete().catch(() => toast('Не удалось удалить'));
+  if (!db) return Promise.resolve(saveLocal());
+  return track(db.doc(col + '/' + id).delete(), () => 'Не удалось удалить');
 }
-export function putTpl(id: string, o: Tpl): Promise<unknown> {
+export function putTpl(id: string, o: Tpl): Promise<boolean> {
   S.tpl[id] = o; emit();
-  if (!db) { saveLocal(); return Promise.resolve(); }
-  return db.doc('settings/org/templates/' + id).set(o).catch((e) =>
-    toast(e && e.code === 'invalid_argument' ? 'Шаблоны может менять только администратор' : e && e.code === 'quota_exceeded' ? 'Шаблон слишком большой' : 'Не удалось сохранить шаблон'));
+  if (!db) return Promise.resolve(saveLocal());
+  return track(db.doc('settings/org/templates/' + id).set(o), (e) => (e?.code === 'invalid_argument' ? 'Шаблоны может менять только администратор' : 'Не удалось сохранить шаблон'));
 }
-export function delTpl(id: string) {
+export function delTpl(id: string): Promise<boolean> {
   delete S.tpl[id]; emit();
-  if (!db) { saveLocal(); return; }
-  db.doc('settings/org/templates/' + id).delete().catch(() => toast('Не удалось удалить шаблон'));
+  if (!db) return Promise.resolve(saveLocal());
+  return track(db.doc('settings/org/templates/' + id).delete(), () => 'Не удалось удалить шаблон');
 }
-export function saveDict() { const o = clone(S.dict); delete o.upd; put('settings', 'dicts', o); }
+export function saveDict() { const o = clone(S.dict); delete o.upd; return put('settings', 'dicts', o); }
 export function setMode(m: string) { S.mode = m; emit(); }
 
 /** Switch to the shared database and keep the state in sync with it. */
@@ -110,7 +128,7 @@ export function attachDb(x: Db) {
   setMode('Подключение к общей базе…');
   const tmr = setTimeout(() => setMode('Общая база пока недоступна'), 10000);
   const got: Record<string, number> = {};
-  const ok = () => { if (got.r && got.a && got.s) { clearTimeout(tmr); setMode('Общая база: изменения видят все с доступом'); } };
+  const ok = () => { if (got.r && got.a && got.s && got.p) { clearTimeout(tmr); S.ready = true; setMode('Общая база: изменения видят все с доступом'); } };
   const fail = (e: any) => {
     clearTimeout(tmr);
     setMode('Общая база недоступна' + (e && e.code ? ' (' + e.code + ')' : ''));
@@ -120,7 +138,7 @@ export function attachDb(x: Db) {
   S.reqs = {}; S.assets = {}; S.staff = {}; S.tpl = {}; S.dict = clone(DICT0); S.org = clone(ORG0);
   x.collection('requests').onSnapshot((s) => { S.reqs = map(s); if (!s.metadata.fromCache) got.r = 1; ok(); emit(); }, fail);
   x.collection('assets').onSnapshot((s) => { S.assets = map(s); if (!s.metadata.fromCache) got.a = 1; ok(); emit(); }, fail);
-  x.collection('staff').onSnapshot((s) => { S.staff = map(s); emit(); }, fail);
+  x.collection('staff').onSnapshot((s) => { S.staff = map(s); if (!s.metadata.fromCache) got.p = 1; ok(); emit(); }, fail);
   x.collection('settings/org/templates').onSnapshot((s) => { S.tpl = map(s); emit(); }, fail);
   x.doc('settings/dicts').onSnapshot((s) => { S.dict = Object.assign(clone(DICT0), s.exists ? clone(s.data()) : {}); emit(); }, fail);
   x.doc('settings/org').onSnapshot((s) => { if (s.exists) S.org = Object.assign(clone(ORG0), clone(s.data())); if (!s.metadata.fromCache) got.s = 1; ok(); emit(); }, fail);

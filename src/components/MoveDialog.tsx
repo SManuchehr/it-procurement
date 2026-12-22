@@ -1,12 +1,13 @@
 // Side panel of one asset: movements (return, transfer, repair, write-off) with the act, the editable card, history.
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { S, put, toast } from '../lib/store';
-import { applyMove } from '../lib/logic';
-import { moveDoc, saveDoc } from '../lib/docs';
-import { fillTpl, mvData, mvId } from '../lib/templates';
-import { clone, fd, nk, today } from '../lib/util';
-import { aName, COND, MOVEDOC, MOVES, TECH_STATES, type Asset, type Move } from '../lib/model';
-import { AssetTag, Drawer, Inv } from './bits';
+import { S, del, done, put, toast } from '../lib/store';
+import { applyMove, keptFor, knownDept, personByName, rno, snOwner } from '../lib/logic';
+import { moveDoc } from '../lib/docs';
+import { mvId } from '../lib/templates';
+import { clone, fd, today } from '../lib/util';
+import { aName, COND, hasAct, ISSUE, MOVEDOC, MOVES, TECH_STATES, type Asset, type Move } from '../lib/model';
+import { AssetTag, Confirm, Drawer, Inv, Tabs, typed } from './bits';
+import { saveAct, saveMoved } from './Handover';
 import { Combo } from './Combo';
 import { canEdit } from './nav';
 import { Paper, type PaperHandle } from './Paper';
@@ -21,18 +22,18 @@ const useDlg = () => useSyncExternalStore((f) => { subs.add(f); return () => { s
 
 /** Movements that make sense for the current status. */
 const FOR: Record<string, string[]> = {
-  'Выдан': [MOVES[0], MOVES[1], MOVES[2], MOVES[4]], 'На складе': [MOVES[1], MOVES[2], MOVES[4]], 'В ремонте': [MOVES[3], MOVES[0], MOVES[4]], 'Списан': [],
+  'Выдан': [MOVES[0], MOVES[1], MOVES[2], MOVES[4]], 'На складе': [ISSUE, MOVES[2], MOVES[4]], 'В ремонте': [MOVES[3], MOVES[0], MOVES[4]], 'Списан': [],
 };
-const NAME: Record<string, string> = { [MOVES[0]]: 'Вернуть на склад', [MOVES[1]]: 'Передать сотруднику', [MOVES[2]]: 'В ремонт', [MOVES[3]]: 'Принять из ремонта', [MOVES[4]]: 'Списать' };
+const NAME: Record<string, string> = { [ISSUE]: 'Выдать сотруднику', [MOVES[0]]: 'Вернуть на склад', [MOVES[1]]: 'Передать сотруднику', [MOVES[2]]: 'В ремонт', [MOVES[3]]: 'Принять из ремонта', [MOVES[4]]: 'Списать' };
 const blankMove = (a: Asset) => ({ a: (FOR[a.status] || MOVES)[0] || MOVES[0], d: today(), state: TECH_STATES[0], emp: '', pos: '', dept: '', why: '', com: '' });
-const cardOf = (a: Asset) => ({ type: a.type || a.name || '', vendor: a.vendor || '', model: a.model || '', cond: a.cond || 'Новый', params: a.params || '', sn: a.sn || '', war: a.war || '' });
+const cardOf = (a: Asset) => ({ type: a.type || a.name || '', vendor: a.vendor || '', model: a.model || '', cond: a.cond || 'Новый', params: a.params || '', sn: a.sn || '', war: a.war || '', cost: String(a.cost ?? ''), loc: a.loc || '' });
 
 export function MoveDialog() {
   const dlg = useDlg(), a = dlg && S.assets[dlg.id];
   if (!a) return null;
   return (
     <Drawer wide key={a.id} onClose={closeMove} title={<span className="flex flex-wrap items-center gap-2.5"><Inv>{a.inv}</Inv>{aName(a)}<AssetTag a={a} /></span>}
-      sub={[a.holder && 'У сотрудника: ' + a.holder + (a.dept ? ', ' + a.dept : ''), a.sn && 'S/N ' + a.sn, a.war && 'гарантия до ' + fd(a.war)].filter(Boolean).join(' · ')}>
+      sub={[a.holder && 'У сотрудника: ' + a.holder + (a.dept ? ', ' + a.dept : ''), a.sn && 'S/N ' + a.sn, a.status === 'На складе' && a.loc && 'место: ' + a.loc, a.war && 'гарантия до ' + fd(a.war)].filter(Boolean).join(' · ')}>
       <Body key={dlg!.hist ?? ''} a={a} hist={dlg!.hist} />
     </Drawer>
   );
@@ -42,49 +43,46 @@ function Body({ a, hist }: { a: Asset; hist?: number }) {
   const ed = canEdit(), can = ed ? FOR[a.status] || MOVES : [];
   const [m, setM] = useState(() => blankMove(a));
   const [card, setCard] = useState(() => cardOf(a));
-  const [shown, setShown] = useState<number | undefined>(hist ?? (can.length ? undefined : (a.hist || []).reduce<number | undefined>((z, h, i) => (MOVEDOC[h.a] ? i : z), undefined)));
+  const [shown, setShown] = useState<number | undefined>(hist ?? (can.length ? undefined : (a.hist || []).reduce<number | undefined>((z, h, i) => (hasAct(h) ? i : z), undefined)));
   const [tab, setTab] = useState<'move' | 'card' | 'hist'>(hist !== undefined || !can.length ? 'hist' : 'move');
   const paper = useRef<PaperHandle>(null);
 
   const preview: Move = (() => { const mv: Move = { ...m }; applyMove(clone(a), mv); return mv; })();
   const doc: Move = shown !== undefined && a.hist[shown] ? a.hist[shown] : preview;
-  const transfer = m.a === 'Передача другому сотруднику';
+  const transfer = m.a === MOVES[1] || m.a === ISSUE, kept = keptFor(a);
   const setF = (k: string, v: string) => { setM({ ...m, [k]: v }); setShown(undefined); };
   const H = (a.hist || []).slice().reverse();
 
   const submit = () => {
     const v = Object.fromEntries(Object.entries(m).map(([k, x]) => [k, String(x).trim()])) as unknown as Move;
-    if (v.a === 'Передача другому сотруднику' && !v.emp) { toast('Укажите нового пользователя'); return; }
+    if (transfer && !v.emp) { toast('Укажите, кому передаётся оборудование'); return; }
+    if (!v.d) { toast('Укажите дату'); return; }
     if (a.status === 'Списан') { toast('Оборудование уже списано'); return; }
-    v.txt = v.a === 'Передача другому сотруднику' ? v.emp : v.why || '';
-    applyMove(a, v); put('assets', a.id, a); toast(v.a + ' оформлено');
+    v.txt = transfer ? v.emp : v.why || '';
+    applyMove(a, v); saveMoved([a], 'Готово: ' + (NAME[v.a] || v.a).toLowerCase()); typed.on = false;
     openMove(a.id, a.hist.length - 1);
   };
   const saveCard = () => {
     const v = Object.fromEntries(Object.entries(card).map(([k, x]) => [k, String(x).trim()]));
     if (!v.type) { toast('Укажите тип оборудования'); return; }
-    Object.assign(a, v); a.name = aName(a); put('assets', a.id, a); toast('Карточка сохранена');
+    const o = snOwner(v.sn, (z) => z.id === a.id); if (o) { toast('Серийный номер уже есть в реестре: ' + o.inv, 6000); return; }
+    Object.assign(a, v); a.name = aName(a); typed.on = false; done(put('assets', a.id, a), 'Карточка сохранена');
   };
-  const dl = async () => {
-    const t = MOVEDOC[doc.a] || 'Акт', id = mvId(doc.a);
-    if (S.tpl[id] && (await fillTpl(id, t + ' ' + (doc.no || a.inv), mvData(a, doc)))) return;
-    saveDoc(t, doc.no || a.inv, paper.current?.html() || moveDoc(a, doc));
-  };
-
-  const T = (k: typeof tab, l: string) => <button type="button" role="tab" aria-selected={tab === k} className={cx('min-h-9 rounded-md border-transparent px-4', tab === k ? 'bg-card shadow-[0_1px_2px_rgb(12_18_40/.2)] hover:bg-card' : 'bg-transparent text-mute')} onClick={() => { setTab(k); if (k === 'move') setShown(undefined); }}>{l}</button>;
-  const withDoc = tab === 'move' || (tab === 'hist' && shown !== undefined && !!MOVEDOC[a.hist[shown]?.a]);
+  const pick = (k: typeof tab) => { setTab(k); if (k === 'move') setShown(undefined); };
+  const withDoc = tab === 'move' || (tab === 'hist' && shown !== undefined && hasAct(a.hist[shown]));
 
   return (
     <>
-      <div className="mb-4 inline-flex gap-1 rounded-lg bg-rule/70 p-1" role="tablist" aria-label="Карточка актива">{can.length > 0 && T('move', 'Движение')}{T('card', 'Карточка')}{T('hist', 'История')}</div>
+      <Tabs label="Карточка актива" value={tab} onPick={pick} list={[...(can.length ? [['move', 'Движение'] as ['move', string]] : []), ['card', 'Карточка'], ['hist', 'История']]} />
       <div className={cx('grid items-start gap-4', withDoc ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'max-w-[680px]')}>
         {tab === 'move' && (
           <form className={cx(panel, formGrid)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <div className="col-span-full"><span className={lbl}>Что происходит с оборудованием</span>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Действие">{can.map((x) => <button key={x} type="button" aria-pressed={m.a === x} className={cx('px-3', m.a === x && 'border-acc bg-sel text-accink hover:bg-sel')} onClick={() => setF('a', x)}>{NAME[x] || x}</button>)}</div>
             </div>
+            {kept && transfer && <p className="col-span-full rounded-lg bg-waitbg px-3 py-2">Оборудование закреплено за заявкой <a href={'#z-' + kept.id} onClick={closeMove}>{rno(kept)}</a>{kept.d[1]?.emp && ' (' + kept.d[1].emp + ')'}. Выдавайте по ней, чтобы заявка завершилась.</p>}
             {transfer && <>
-              <label className="col-span-full"><span className={lbl}>Новый пользователь</span><Combo list="dl-emps" value={m.emp} onChange={(v) => { const p = Object.values(S.staff).find((z) => z.name && nk(z.name) === nk(v)); setM({ ...m, emp: v, pos: p?.pos || m.pos }); setShown(undefined); }} /></label>
+              <label className="col-span-full"><span className={lbl}>Кому</span><Combo list="dl-emps" value={m.emp} onChange={(v) => { const p = personByName(v); setM({ ...m, emp: v, pos: p?.pos || m.pos, dept: (p && knownDept(v)) || m.dept }); setShown(undefined); }} /></label>
               <label><span className={lbl}>Должность</span><Combo list="dl-pos" value={m.pos} onChange={(v) => setF('pos', v)} /></label>
               <label><span className={lbl}>Подразделение</span><Combo list="dl-depts" value={m.dept} onChange={(v) => setF('dept', v)} /></label>
             </>}
@@ -105,7 +103,9 @@ function Body({ a, hist }: { a: Asset; hist?: number }) {
               <label className="col-span-full"><span className={lbl}>Параметры</span><input value={card.params} placeholder="CPU Ultra 7 256V/16GB/1TB/FHD+/16″" onChange={(e) => setCard({ ...card, params: e.target.value })} /></label>
               <label><span className={lbl}>Серийный номер</span><input value={card.sn} onChange={(e) => setCard({ ...card, sn: e.target.value })} /></label>
               <label><span className={lbl}>Гарантия до</span><input type="date" value={card.war} onChange={(e) => setCard({ ...card, war: e.target.value })} /></label>
-              {ed && <div className={acts}><button type="submit" className={btn.hot}>Сохранить карточку</button></div>}
+              <label><span className={lbl}>Стоимость</span><input type="number" step="any" min="0" value={card.cost} onChange={(e) => setCard({ ...card, cost: e.target.value })} /></label>
+              <label><span className={lbl}>Место хранения</span><Combo list="dl-locs" value={card.loc} onChange={(v) => setCard({ ...card, loc: v })} /></label>
+              {ed && <div className={acts}><button type="submit" className={btn.hot}>Сохранить карточку</button>{a.status === 'На складе' && !kept && <Confirm className={cx(btn.warn, 'ml-auto')} ask="Удалить вместе с историей?" onConfirm={() => { closeMove(); done(del('assets', a.id), a.inv + ' удалено из реестра'); }}>Внесено по ошибке: удалить</Confirm>}</div>}
             </fieldset>
           </form>
         )}
@@ -113,11 +113,11 @@ function Body({ a, hist }: { a: Asset; hist?: number }) {
           <section className={panel}>
             {!H.length ? <p className="text-mute">Движений пока не было.</p> : <ul className="m-0 grid list-none gap-3 p-0">{H.map((h, i) => {
               const at = H.length - 1 - i;
-              return <li key={i} className="flex gap-3"><span className="w-20 shrink-0 text-mute tabular-nums">{fd(h.d)}</span><span className="flex-1">{h.a}{h.txt && <span className={cx(note, 'block')}>{h.txt}</span>}</span>{MOVEDOC[h.a] && <button type="button" className={btn.link} aria-pressed={shown === at} onClick={() => setShown(at)}>{shown === at ? 'акт показан' : 'показать акт'}</button>}</li>;
+              return <li key={i} className="flex gap-3"><span className="w-20 shrink-0 text-mute tabular-nums">{fd(h.d)}</span><span className="flex-1">{h.a}{(h.txt || h.why) && <span className={cx(note, 'block')}>{h.txt || h.why}</span>}{h.by && <span className={cx(note, 'block')}>оформил(а): {h.by}</span>}</span>{hasAct(h) && <button type="button" className={btn.link} aria-pressed={shown === at} onClick={() => setShown(at)}>{shown === at ? 'акт показан' : 'показать акт'}</button>}</li>;
             })}</ul>}
           </section>
         )}
-        {withDoc && <Paper ref={paper} resetKey={(shown ?? 'preview') + m.a} html={moveDoc(a, doc)} onDownload={dl} title={MOVEDOC[doc.a] || doc.a} />}
+        {withDoc && <Paper ref={paper} resetKey={(shown ?? 'preview') + m.a} html={moveDoc(a, doc)} own={!!S.tpl[mvId(doc.a)]} onDownload={() => saveAct(a, doc, paper.current?.html())} title={MOVEDOC[doc.a] || doc.a} />}
       </div>
     </>
   );

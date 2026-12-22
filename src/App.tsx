@@ -1,7 +1,7 @@
 // Shell: side menu with search, account and connection status; the current page, dialogs, toast.
 import { useEffect, useState } from 'react';
-import { BookOpen, ChartColumn, ClipboardList, Laptop, LogOut, Menu as Burger, Moon, Search as Loupe, Settings as Gear, Sun, Users, X } from 'lucide-react';
-import { S, useStore, useToast, toastState } from './lib/store';
+import { BookOpen, ChartColumn, ClipboardList, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, Search as Loupe, Settings as Gear, Sun, Users, X } from 'lucide-react';
+import { S, hasDb, useStore, useToast, toastState } from './lib/store';
 import { IROLES } from './lib/model';
 import { logout } from './lib/firebase';
 import { leave, mayLeave, useHash, VIEWS } from './components/nav';
@@ -35,8 +35,32 @@ function ThemeButton() {
   return <button type="button" className={sideBtn} onClick={flip}>{dark ? <Sun size={18} /> : <Moon size={18} />}{dark ? 'Светлая тема' : 'Тёмная тема'}</button>;
 }
 
+/** True once a newer build is on the site: people keep this page open for days. */
+function useNewBuild() {
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    const mine = document.querySelector<HTMLScriptElement>('script[type=module][src*="assets/"]')?.src.split('/').pop();
+    let last = Date.now();
+    const look = () => {
+      if (document.hidden || !mine || Date.now() - last < 6e5) return;
+      last = Date.now();
+      fetch('./?' + last, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).then((t) => { if (/assets\/index-/.test(t) && !t.includes(mine)) setFresh(true); }).catch(() => { /* offline: look again later */ });
+    };
+    document.addEventListener('visibilitychange', look); const t = setInterval(look, 9e5);
+    return () => { document.removeEventListener('visibilitychange', look); clearInterval(t); };
+  }, []);
+  return fresh;
+}
+function useOnline() {
+  const [on, setOn] = useState(navigator.onLine);
+  useEffect(() => { const f = () => setOn(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
+  return on;
+}
+
 export function App({ firebase }: { firebase: boolean }) {
   useStore();
+  const fresh = useNewBuild(), online = useOnline() || !firebase;
   const h = useHash(), [menu, setMenu] = useState(false), [srch, setSrch] = useState(false);
   const req = h.startsWith('z-') ? h.slice(2) : null;
   const view = req ? 'z' : (VIEWS as readonly string[]).includes(h) ? h : 'doska';
@@ -46,12 +70,15 @@ export function App({ firebase }: { firebase: boolean }) {
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); if (!document.getElementById('login')) setSrch((v) => !v); }
       if (e.key === 'Escape') setMenu(false);
     };
-    const bye = (e: BeforeUnloadEvent) => { if (leave.dirty) e.preventDefault(); };
+    const bye = (e: BeforeUnloadEvent) => { if (leave.dirty || (hasDb() && S.pending)) e.preventDefault(); };
     addEventListener('keydown', key); addEventListener('beforeunload', bye);
     return () => { removeEventListener('keydown', key); removeEventListener('beforeunload', bye); };
   }, []);
 
-  const bad = /недоступна/.test(S.mode), wait = /…$/.test(S.mode);
+  const title = view === 'z' ? 'Заявка' : [...MAIN, ...MORE].find(([k]) => k === view)![1];
+  useEffect(() => { document.title = title + ' · IT-оборудование'; }, [title]);
+  const bad = !online || /недоступна/.test(S.mode), wait = /…$/.test(S.mode) || (firebase && S.pending > 0);
+  const state = !online ? 'Нет связи' + (S.pending ? ': не закрывайте вкладку, есть несохранённое' : '') : /недоступна|…$/.test(S.mode) || !firebase ? S.mode : S.pending ? 'Сохранение…' : 'Общая база подключена';
   const link = ([k, l, Ico]: (typeof MAIN)[number] | (typeof MORE)[number]) => {
     const on = view === k || (view === 'z' && k === 'doska');
     return <a key={k} href={'#' + k} aria-current={on ? 'page' : undefined} onClick={(e) => { if (!mayLeave()) e.preventDefault(); else setMenu(false); }} className={cx('flex min-h-10 items-center gap-2.5 rounded-lg px-3 no-underline focus-visible:outline-white', on ? 'bg-sidesel font-medium text-white' : 'text-sidetext hover:bg-sidehov')}><Ico size={18} />{l}</a>;
@@ -75,9 +102,10 @@ export function App({ firebase }: { firebase: boolean }) {
           <nav className="grid gap-0.5" aria-label="Разделы">{MAIN.map(link)}</nav>
           <nav className="mt-auto grid gap-0.5 pt-4" aria-label="Справочники и настройки">{MORE.map(link)}</nav>
           <ThemeButton />
+          {fresh && <button type="button" className="justify-start gap-2.5 border-sidesel bg-sidesel px-3 text-white hover:bg-sidehov" onClick={() => location.reload()}><RefreshCw size={18} />Обновить приложение</button>}
           <div className="mt-2 grid gap-1 border-t border-t-sidehov px-3 pt-3 text-2xs text-sidemute">
             {S.me && <div className="flex items-center justify-between gap-2"><span className="truncate"><b className="block truncate text-xs font-medium text-white" title={S.me.email}>{S.me.name}</b>{IROLES[S.me.role]}</span><button type="button" className="size-9 border-transparent bg-transparent p-0 text-sidetext hover:bg-sidehov" aria-label="Выйти" title="Выйти" onClick={() => { if (mayLeave()) { leave.dirty = false; logout(); } }}><LogOut size={18} /></button></div>}
-            <span className={cx('flex gap-1.5 before:mt-[5px] before:size-2 before:shrink-0 before:rounded-full before:content-[\'\']', bad ? 'text-[#ffb3ab] before:bg-[#ff8278]' : wait ? 'before:bg-[#f3c274]' : 'before:bg-[#5fd0a0]')} title={S.mode}>{bad || wait || !firebase ? S.mode : 'Общая база подключена'}</span>
+            <span className={cx('flex gap-1.5 before:mt-[5px] before:size-2 before:shrink-0 before:rounded-full before:content-[\'\']', bad ? 'text-[#ffb3ab] before:bg-[#ff8278]' : wait ? 'before:bg-[#f3c274]' : 'before:bg-[#5fd0a0]')} role="status">{state}</span>
           </div>
         </aside>
         <main className="px-6 py-5 max-sm:px-4 max-sm:py-4">

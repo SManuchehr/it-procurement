@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Search as Icon } from 'lucide-react';
 import { S } from '../lib/store';
 import { d, rno, stageShort } from '../lib/logic';
-import { norm } from '../lib/util';
+import { match } from '../lib/util';
 import { aName } from '../lib/model';
 import { cx } from '../ui';
 import { go, mayLeave } from './nav';
@@ -13,15 +13,14 @@ import { showPerson } from './Staff';
 interface Hit { k: string; group: string; main: string; sub: string; run: () => void }
 
 function find(raw: string): Hit[] {
-  const w = norm(raw).split(' ').filter(Boolean);
-  if (!w.length) return [];
-  const has = (...x: unknown[]) => { const t = norm(x.filter(Boolean).join(' ')); return w.every((z) => t.includes(z)); };
+  if (!raw.trim()) return [];
+  const has = (...x: unknown[]) => match(raw, ...x);
   const R = Object.values(S.reqs).filter((r) => has(rno(r), d(r, 1).emp, d(r, 1).dept, d(r, 1).pos)).slice(0, 6)
     .map((r) => ({ k: 'r' + r.id, group: 'Заявки', main: '№ ' + rno(r) + ' · ' + (d(r, 1).emp || 'без сотрудника'), sub: r.status === 'В работе' ? 'этап ' + r.stage + ', ' + stageShort(r) : r.status, run: () => go('z-' + r.id) }));
   const A = Object.values(S.assets).filter((a) => has(a.inv, a.sn, aName(a), a.params, a.holder, a.dept)).slice(0, 6)
     .map((a) => ({ k: 'a' + a.id, group: 'Оборудование', main: a.inv + ' · ' + aName(a), sub: a.holder || a.status, run: () => openMove(a.id) }));
   const P = Object.values(S.staff).filter((p) => p.name && has(p.name, p.pos, p.posTj)).slice(0, 6)
-    .map((p) => ({ k: 'p' + p.id, group: 'Сотрудники', main: p.name!, sub: p.pos || '', run: () => { showPerson(p.name!); go('shtat'); } }));
+    .map((p) => ({ k: 'p' + p.id, group: 'Сотрудники', main: p.name!, sub: p.pos || '', run: () => { showPerson(p.id); go('shtat'); } }));
   return [...R, ...A, ...P];
 }
 
@@ -38,7 +37,7 @@ export function Search({ onClose }: { onClose: () => void }) {
           <input ref={inp} className="min-h-13 border-0 bg-transparent px-0 text-base outline-none!" value={q} placeholder="Номер, сотрудник, модель, S/N" aria-label="Поиск по системе" role="combobox" aria-expanded={hits.length > 0} aria-controls="srch" aria-activedescendant={hits[i] ? 's-' + hits[i].k : undefined}
             onChange={(e) => { setQ(e.target.value); setI(0); }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') onClose();
+              if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
               else if (e.key === 'Tab') e.preventDefault();
               else if (e.key === 'Enter') { e.preventDefault(); run(hits[i]); }
               else if (hits.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setI((i + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length); }

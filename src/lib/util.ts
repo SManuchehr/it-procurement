@@ -65,6 +65,12 @@ export const norm = (x: unknown) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** Every word of the query occurs somewhere in the fields. */
+export const match = (q: string, ...fields: unknown[]) => { const t = norm(fields.filter(Boolean).join(' ')); return norm(q).split(' ').every((w) => t.includes(w)); };
+
+/** 1 день, 2 дня, 5 дней */
+export const days = (n: number) => { const a = Math.abs(n) % 100, b = a % 10; return Math.abs(n) + ' ' + (a > 10 && a < 20 ? 'дней' : b === 1 ? 'день' : b > 1 && b < 5 ? 'дня' : 'дней'); };
+
 /** Surname + first name key for matching people. */
 export const nk = (x: unknown) => norm(x).split(' ').slice(0, 2).join(' ');
 

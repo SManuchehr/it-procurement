@@ -1,14 +1,14 @@
 // A4 sheet with the document; text can be edited in place before download or copy.
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Download, Pencil } from 'lucide-react';
-import { copyDoc } from '../lib/docs';
+import { Check, Copy, Download, Pencil, Printer } from 'lucide-react';
+import { copyDoc, printDoc } from '../lib/docs';
 import { btn, cx } from '../ui';
 
 export interface PaperHandle { html: () => string; edited: () => boolean }
 
-interface Props { title: ReactNode; html: string; onDownload: () => void; resetKey?: unknown; /** Scroll the sheet inside the window height (when it stands beside a form). */ fit?: boolean }
+interface Props { title: ReactNode; html: string; onDownload: () => void; resetKey?: unknown; /** Scroll the sheet inside the window height (when it stands beside a form). */ fit?: boolean; /** The user's own Word template is used: printing the standard sheet would give another document. */ own?: boolean }
 
-export const Paper = forwardRef<PaperHandle, Props>(function Paper({ title, html, onDownload, resetKey, fit }, ref) {
+export const Paper = forwardRef<PaperHandle, Props>(function Paper({ title, html, onDownload, resetKey, fit, own }, ref) {
   const el = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [edited, setEdited] = useState(false);
@@ -21,10 +21,11 @@ export const Paper = forwardRef<PaperHandle, Props>(function Paper({ title, html
 
   return (
     <section>
-      <div className="mb-2.5 flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto">{title}</h3>
-        <button type="button" onClick={onDownload}><Download size={16} />Скачать Word</button>
-        <button type="button" className={btn.quiet} onClick={() => { const on = !editing; setEditing(on); setEdited(true); if (on) setTimeout(() => el.current?.focus(), 0); }}>{editing ? <><Check size={16} />Готово</> : <><Pencil size={16} />Править</>}</button>
+      <div className="mb-2.5 flex items-center gap-2 max-sm:flex-wrap">
+        <h3 className="flex-1 max-sm:basis-full">{title}</h3>
+        {!own && <button type="button" onClick={() => printDoc(el.current?.innerHTML || '')}><Printer size={16} />Печать</button>}
+        <button type="button" onClick={onDownload}><Download size={16} />Word</button>
+        <button type="button" className={editing ? btn.quiet : btn.icon} aria-label={editing ? 'Закончить правку' : 'Править текст'} title="Править текст на листе" onClick={() => { const on = !editing; setEditing(on); setEdited(true); if (on) setTimeout(() => el.current?.focus(), 0); }}>{editing ? <><Check size={16} />Готово</> : <><Pencil size={16} /></>}</button>
         <button type="button" className={btn.icon} aria-label="Копировать документ" title="Копировать" onClick={() => copyDoc(el.current?.innerHTML || '')}><Copy size={16} /></button>
       </div>
       {edited && (

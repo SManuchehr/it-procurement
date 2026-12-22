@@ -3,7 +3,7 @@ import { S } from './store';
 import { d, isLate, org, rno } from './logic';
 import { cur } from './kp';
 import { daysTo, esc, fd, money, today } from './util';
-import { aName, ST, type Asset } from './model';
+import { aName, ISSUE, ST, type Asset } from './model';
 
 /** [key, title, has a period] */
 export const REPS: [string, string, boolean][] = [['hold', 'Оборудование по сотрудникам', false], ['sum', 'Сводка по оборудованию', false], ['move', 'Журнал движения', true], ['reqs', 'Заявки за период', true], ['war', 'Гарантия', false], ['cost', 'Затраты на закупку', true]];
@@ -19,22 +19,22 @@ export function repData(o: RepOpts): Report {
   const unit = (a: Asset) => [a.inv, a.type || a.name || '', a.vendor, a.model, a.params, a.sn, a.cond, fd(a.since)];
   if (o.k === 'hold') {
     const by: Record<string, Asset[]> = {};
-    for (const a of A) if (a.status === 'Выдан' && a.holder) (by[a.holder] = by[a.holder] || []).push(a);
+    for (const a of A) if ((a.status === 'Выдан' || a.status === 'В ремонте') && a.holder) (by[a.holder] = by[a.holder] || []).push(a);
     const rows: RepRow[] = [];
     for (const n of Object.keys(by).sort((x, y) => x.localeCompare(y, 'ru'))) {
       const L = by[n], f = L[0], pd = [f.pos, f.dept].filter(Boolean);
       rows.push({ g: n + (pd.length ? ' — ' + pd.join(', ') : '') + ' (' + L.length + ' ед.)' });
-      for (const a of L) rows.push(unit(a));
+      for (const a of L) rows.push(a.status === 'В ремонте' ? unit(a).map((v, i) => (i === 6 ? v + ', в ремонте' : v)) : unit(a));
     }
     const st = A.filter((a) => a.status === 'На складе');
     if (st.length) { rows.push({ g: 'На складе (' + st.length + ' ед.)' }); for (const a of st) rows.push(unit(a)); }
-    return { t: 'Ведомость закреплённого IT-оборудования', sub: 'по состоянию на ' + fd(today()), cols: ['Инв. номер', 'Тип', 'Производитель', 'Модель', 'Параметры', 'Серийный номер', 'Состояние', 'С какой даты'], rows, note: Object.keys(by).length + ' сотрудников, выдано ' + A.filter((a) => a.status === 'Выдан').length + ' ед.' };
+    return { t: 'Ведомость закреплённого IT-оборудования', sub: 'по состоянию на ' + fd(today()), cols: ['Инв. номер', 'Тип', 'Производитель', 'Модель', 'Параметры', 'Серийный номер', 'Состояние', 'С какой даты'], rows, note: Object.keys(by).length + ' сотрудников, числится за ними ' + Object.values(by).reduce((s, x) => s + x.length, 0) + ' ед.' };
   }
   if (o.k === 'sum') {
     const STS = ['Выдан', 'На складе', 'В ремонте', 'Списан'];
     const grp = (f: (a: Asset) => string | undefined, lab: string): RepRow[] => {
       const m: Record<string, number[]> = {};
-      for (const a of A) { const v = f(a) || '—'; (m[v] = m[v] || STS.map(() => 0))[STS.indexOf(a.status)]++; }
+      for (const a of A) { const v = f(a) || '—'; (m[v] = m[v] || STS.map(() => 0))[Math.max(0, STS.indexOf(a.status))]++; }
       return [{ g: lab }, ...Object.keys(m).sort((x, y) => x.localeCompare(y, 'ru')).map((v) => [v, ...m[v], m[v].reduce((s, x) => s + x, 0)])];
     };
     const tot = STS.map((s) => A.filter((a) => a.status === s).length);
@@ -43,7 +43,7 @@ export function repData(o: RepOpts): Report {
   if (o.k === 'move') {
     const rows: string[][] = [];
     for (const a of A) for (const h of a.hist || []) if (inP(h.d)) {
-      const to = h.a === 'Передача другому сотруднику' ? h.emp : h.a === 'Выдача сотруднику' ? (h.txt || '').split(',')[0] : '';
+      const to = h.emp ? h.emp : h.a === ISSUE ? (h.txt || '').split(',')[0] : '';
       const from = (h.from && h.from.holder) || '';
       rows.push([h.d, a.inv, aName(a), h.a, from, to || (h.a.includes('склад') ? 'Склад' : ''), h.no || '', h.txt || h.why || h.note || '']);
     }

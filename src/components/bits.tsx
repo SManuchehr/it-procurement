@@ -1,7 +1,8 @@
 // Small shared pieces: status tags, inventory tag, filter chips, decision buttons, menu, side drawer, two-click confirm.
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { MoreHorizontal, X } from 'lucide-react';
+import { MoreHorizontal, Search as Loupe, X } from 'lucide-react';
 import { daysTo } from '../lib/util';
+import { S, toast } from '../lib/store';
 import type { Asset, Req } from '../lib/model';
 import { btn, cx } from '../ui';
 
@@ -76,13 +77,36 @@ export function Menu({ children, label }: { children: ReactNode; label: string }
   );
 }
 
-/** Panel sliding over the page from the right. Focus stays inside and returns to where it was. */
-export function Drawer({ title, sub, onClose, wide, children }: { title: ReactNode; sub?: ReactNode; onClose: () => void; wide?: boolean; children: ReactNode }) {
-  const el = useRef<HTMLDivElement>(null), close = useRef(onClose);
-  close.current = onClose;
+/** Shown instead of a list until the data has arrived. */
+export const Loading = () => <div className="rounded-xl border border-rule bg-card px-4 py-14 text-center text-mute" role="status">{/недоступна/.test(S.mode) ? 'Нет связи с базой. Проверьте интернет и обновите страницу.' : 'Загрузка данных…'}</div>;
+
+/** Search field above a list. */
+export const Find = ({ value, onChange, hint, label }: { value: string; onChange: (v: string) => void; hint: string; label: string }) => (
+  <label className="relative w-[280px] max-sm:w-full"><Loupe size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-mute" /><input type="search" className="pl-9" placeholder={hint} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} /></label>
+);
+
+/** Two or three views of the same thing. */
+export function Tabs<T extends string>({ list, value, onPick, label }: { list: [T, string][]; value: T; onPick: (v: T) => void; label: string }) {
+  return (
+    <div className="mb-4 inline-flex gap-1 rounded-lg bg-rule/70 p-1" role="tablist" aria-label={label}>
+      {list.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={k === value} className={cx('min-h-9 rounded-md border-transparent px-4', k === value ? 'bg-card shadow-[0_1px_2px_rgb(12_18_40/.2)] hover:bg-card' : 'bg-transparent text-mute')} onClick={() => onPick(k)}>{l}</button>)}
+    </div>
+  );
+}
+
+/** Typed but not saved in the open side panel. Set to false after saving. */
+export const typed = { on: false };
+
+/** Panel sliding over the page from the right. Focus stays inside and returns to where it was. Closing with unsaved text asks for a second try. */
+export function Drawer({ title, sub, onClose, wide, mid, children }: { title: ReactNode; sub?: ReactNode; onClose: () => void; wide?: boolean; mid?: boolean; children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null), close = useRef(() => {}), warned = useRef(0);
+  close.current = () => {
+    if (typed.on && Date.now() - warned.current > 6000) { warned.current = Date.now(); toast('Введённое не сохранено. Закройте ещё раз, чтобы не сохранять', 6000); return; }
+    onClose();
+  };
   useEffect(() => {
     const was = document.activeElement as HTMLElement | null, overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden'; typed.on = false;
     el.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { close.current(); return; }
@@ -94,16 +118,16 @@ export function Drawer({ title, sub, onClose, wide, children }: { title: ReactNo
       else if (!e.shiftKey && at === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
     };
     document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = overflow; was?.focus?.(); };
+    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = overflow; typed.on = false; was?.focus?.(); };
   }, []);
   return (
-    <div className="fixed inset-0 z-8 flex justify-end bg-[rgb(12_17_34/.5)]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={el} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="dlgt" className={cx('flex h-dvh flex-col bg-bg shadow-pop outline-none! starting:translate-x-6 starting:opacity-0 transition-[translate,opacity] duration-200 ease-out motion-reduce:transition-none', wide ? 'w-[min(1180px,100%)]' : 'w-[min(520px,100%)]')}>
+    <div className="fixed inset-0 z-8 flex justify-end bg-[rgb(12_17_34/.5)]" onMouseDown={(e) => { if (e.target === e.currentTarget) close.current(); }}>
+      <div ref={el} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="dlgt" className={cx('flex h-dvh flex-col bg-bg shadow-pop outline-none! starting:translate-x-6 starting:opacity-0 transition-[translate,opacity] duration-200 ease-out motion-reduce:transition-none', wide ? 'w-[min(1180px,100%)]' : mid ? 'w-[min(760px,100%)]' : 'w-[min(520px,100%)]')}>
         <header className="flex items-start justify-between gap-3 border-b border-b-rule bg-card px-5 py-3.5 max-sm:px-4">
           <div className="pt-1"><h2 id="dlgt">{title}</h2>{sub && <div className="mt-1 text-xs text-mute">{sub}</div>}</div>
-          <button type="button" className={cx(btn.icon, 'shrink-0')} aria-label="Закрыть" title="Закрыть (Esc)" onClick={onClose}><X size={20} /></button>
+          <button type="button" className={cx(btn.icon, 'shrink-0')} aria-label="Закрыть" title="Закрыть (Esc)" onClick={() => close.current()}><X size={20} /></button>
         </header>
-        <div className="flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 max-sm:p-4" onInput={() => { typed.on = true; }}>{children}</div>
       </div>
     </div>
   );
