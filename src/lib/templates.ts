@@ -5,6 +5,7 @@ import { S, toast } from './store';
 import { d, org, reqAssets, rno } from './logic';
 import { kpAnalyze, kpNum } from './kp';
 import { download } from './docs';
+import { LOGO_B64 } from './logo';
 import { fd, money, safeName, today } from './util';
 import { ISSUE, MOVEDOC, MOVES, ST, type Asset, type Move, type Req, type StageData } from './model';
 
@@ -65,19 +66,24 @@ const XE = (v: string) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const wp = (t: string, o: { c?: 1; b?: 1; a?: number; sz?: number } = {}) => `<w:p><w:pPr>${o.c ? '<w:jc w:val="center"/>' : ''}<w:spacing w:after="${o.a ?? 80}"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>${o.b ? '<w:b/>' : ''}<w:sz w:val="${o.sz || 24}"/></w:rPr><w:t xml:space="preserve">${XE(t)}</w:t></w:r></w:p>`;
 const wtbl = (loop: string, cols: Pair[]) => `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders></w:tblPr><w:tr>${cols.map((c) => `<w:tc>${wp(c[0], { b: 1, sz: 20, a: 0 })}</w:tc>`).join('')}</w:tr><w:tr>${cols.map((c, i) => `<w:tc>${wp((i === 0 ? '{#' + loop + '}' : '') + '{' + c[1] + '}' + (i === cols.length - 1 ? '{/' + loop + '}' : ''), { sz: 20, a: 0 })}</w:tc>`).join('')}</w:tr></w:tbl>`;
 
+/** Logo paragraph of the starter template (77 x 44 px in EMU). */
+const WLOGO = '<w:p><w:pPr><w:spacing w:after="100"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="733425" cy="419100"/><wp:docPr id="1" name="NavTech" descr="NavTech"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="733425" cy="419100"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+
 /** A ready .docx with all tags of the document, to restyle in Word. */
 export function starterDocx(id: string): Blob {
   const td = TPLDOCS.find((z) => z.id === id)!, sp = starterSpec(id);
-  let b = wp('{Организация}', { b: 1, sz: 20 }) + wp('{Город}', { sz: 20, a: 240 }) + wp(td.t, { b: 1, c: 1, sz: 28, a: 40 }) + wp('№ {Номер} от {Дата}', { c: 1, a: 240 });
+  let b = WLOGO + wp('{Организация}', { b: 1, sz: 20 }) + wp('{Город}', { sz: 20, a: 240 }) + wp(td.t, { b: 1, c: 1, sz: 28, a: 40 }) + wp('№ {Номер} от {Дата}', { c: 1, a: 240 });
   if (sp.p) b += wp(sp.p);
   for (const [l, k] of sp.l || []) b += wp(l + ': {' + k + '}');
   if (sp.t) b += wtbl(sp.t[0], sp.t[1]) + wp('', { a: 120 });
   if (sp.p2) b += wp(sp.p2);
   for (const [l, k] of sp.g || []) b += wp(l + '  _______________  / {' + k + '} /', { a: 240 });
-  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${b}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${b}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const z = new PizZip();
-  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
   z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  z.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/></Relationships>');
+  z.file('word/media/logo.png', LOGO_B64, { base64: true });
   z.file('word/document.xml', xml);
   return z.generate({ type: 'blob', mimeType: DOCX });
 }

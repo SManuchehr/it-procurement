@@ -2,9 +2,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { authMsg, emailSignIn, googlePopup, googleRedirect, logout, resendVerification, resetPassword, useGate } from '../lib/firebase';
 import { btn, cx, note } from '../ui';
+import { Logo } from './Logo';
 
 const Box = ({ children }: { children: ReactNode }) => (
-  <div id="login" className="fixed inset-0 z-30 flex items-center justify-center overflow-auto bg-side p-4" role="dialog" aria-modal="true" aria-label="Вход"><div className="flex w-[min(400px,100%)] flex-col gap-3 rounded-xl bg-card p-7 shadow-pop"><h1>IT-оборудование</h1>{children}</div></div>
+  <div id="login" className="fixed inset-0 z-30 flex items-center justify-center overflow-auto bg-side p-4" role="dialog" aria-modal="true" aria-label="Вход"><div className="flex w-[min(400px,100%)] flex-col gap-3 rounded-xl bg-card p-7 shadow-pop"><Logo className="mb-1 h-11 w-auto self-start text-ink" /><h1>IT-оборудование</h1>{children}</div></div>
 );
 
 export function Login() {

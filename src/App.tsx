@@ -14,6 +14,7 @@ import { Dicts } from './components/Dicts';
 import { Settings } from './components/Settings';
 import { MoveDialog } from './components/MoveDialog';
 import { Search } from './components/Search';
+import { Logo } from './components/Logo';
 import { Login } from './components/Login';
 import { cx } from './ui';
 
@@ -89,13 +90,13 @@ export function App({ firebase }: { firebase: boolean }) {
       <div className="grid min-h-dvh grid-cols-[224px_minmax(0,1fr)] max-lg:grid-cols-1 max-lg:grid-rows-[auto_1fr]">
         <div className="sticky top-0 z-5 hidden items-center justify-between bg-side px-2 py-1.5 text-white max-lg:flex">
           <button type="button" className="size-11 border-transparent bg-transparent p-0 text-white hover:bg-sidehov" aria-label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)}><Burger size={22} /></button>
-          <span className="font-semibold">IT-оборудование</span>
+          <span className="flex items-center gap-2.5 font-semibold"><Logo className="h-5 w-auto" />IT-оборудование</span>
           <button type="button" className="size-11 border-transparent bg-transparent p-0 text-white hover:bg-sidehov" aria-label="Поиск" onClick={() => setSrch(true)}><Loupe size={20} /></button>
         </div>
         {menu && <div className="fixed inset-0 z-6 bg-[rgb(12_17_34/.5)] lg:hidden" onClick={() => setMenu(false)} />}
         <aside className={cx('sticky top-0 flex h-dvh flex-col gap-1 overflow-y-auto bg-side px-3 py-4 text-sidetext max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-7 max-lg:w-[270px]', !menu && 'max-lg:hidden')}>
           <div className="mb-3 flex items-center justify-between pl-3">
-            <a href="#doska" onClick={(e) => { if (!mayLeave()) e.preventDefault(); }} className="text-base leading-tight font-semibold text-white no-underline focus-visible:outline-white">IT-оборудование</a>
+            <a href="#doska" onClick={(e) => { if (!mayLeave()) e.preventDefault(); }} className="flex items-center gap-2.5 text-base leading-tight font-semibold text-white no-underline focus-visible:outline-white"><Logo className="h-[22px] w-auto shrink-0" />IT-оборудование</a>
             <button type="button" className="size-9 border-transparent bg-transparent p-0 text-sidetext hover:bg-sidehov lg:hidden" aria-label="Закрыть меню" onClick={() => setMenu(false)}><X size={20} /></button>
           </div>
           <button type="button" className="mb-3 justify-start gap-2.5 border-sidesel bg-sidehov px-3 font-normal text-sidetext hover:bg-sidesel" onClick={() => { setMenu(false); setSrch(true); }}><Loupe size={16} />Найти<kbd className="ml-auto font-sans text-2xs text-sidemute">Ctrl K</kbd></button>

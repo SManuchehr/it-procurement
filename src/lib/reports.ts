@@ -1,4 +1,5 @@
 // Six reports over assets and requests; shown as a table and exported to Word or CSV.
+import { LOGO_IMG } from './logo';
 import { S } from './store';
 import { d, isLate, org, rno } from './logic';
 import { cur } from './kp';
@@ -75,5 +76,5 @@ function repTable(D: Report) {
 /** Report as a document for Word. */
 export function repDoc(D: Report) {
   const o = org();
-  return `<p class="org">${esc(o.name || '')}${o.city ? ', ' + esc(o.city) : ''}</p><h3>${esc(D.t)}</h3><p class="dn">${esc(D.sub)}</p>${repTable(D)}${D.note ? `<p style="margin-top:8pt">${esc(D.note)}</p>` : ''}<p style="margin-top:24pt">Составил: ${esc(o.it || '')} ________________ &nbsp; Дата: ${fd(today())}</p>`;
+  return `<p class="lg">${LOGO_IMG}</p><p class="org">${esc(o.name || '')}${o.city ? ', ' + esc(o.city) : ''}</p><h3>${esc(D.t)}</h3><p class="dn">${esc(D.sub)}</p>${repTable(D)}${D.note ? `<p style="margin-top:8pt">${esc(D.note)}</p>` : ''}<p style="margin-top:24pt">Составил: ${esc(o.it || '')} ________________ &nbsp; Дата: ${fd(today())}</p>`;
 }

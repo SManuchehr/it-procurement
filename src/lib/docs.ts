@@ -2,14 +2,15 @@
 import { S, toast } from './store';
 import { d, org, reqAssets, rno, total } from './logic';
 import { cur, kpAnalyze, kpNum, kpPosTable } from './kp';
+import { LOGO_B64, LOGO_IMG } from './logo';
 import { esc, fd, money, safeName, today } from './util';
 import { aName, hasAct, ISSUE, MOVEDOC, ST, type Asset, type Move, type Req, type StageData } from './model';
 
-export const DOCCSS = "body{font-family:'Times New Roman',Times,serif;font-size:12pt;color:#000}p{margin:0 0 6pt}.org{font-size:10pt;margin-bottom:14pt}h3{text-align:center;font-size:14pt;margin:10pt 0 2pt}.dn{text-align:center;margin:0 0 12pt}table{border-collapse:collapse;width:100%;margin:4pt 0 10pt}td,th{border:1px solid #000;padding:3pt 5pt;vertical-align:top;font-size:11pt;text-align:left}th{background:#eeeeee}table.kv td:first-child{width:38%}table.sg td{border:0;padding:16pt 4pt 0;font-size:11pt}table.sg td.ln{border-bottom:1px solid #000;width:32%}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}.mk{font-weight:bold}";
+export const DOCCSS = "body{font-family:'Times New Roman',Times,serif;font-size:12pt;color:#000}p{margin:0 0 6pt}.org{font-size:10pt;margin-bottom:14pt}.lg{margin:0 0 5pt}h3{text-align:center;font-size:14pt;margin:10pt 0 2pt}.dn{text-align:center;margin:0 0 12pt}table{border-collapse:collapse;width:100%;margin:4pt 0 10pt}td,th{border:1px solid #000;padding:3pt 5pt;vertical-align:top;font-size:11pt;text-align:left}th{background:#eeeeee}table.kv td:first-child{width:38%}table.sg td{border:0;padding:16pt 4pt 0;font-size:11pt}table.sg td.ln{border-bottom:1px solid #000;width:32%}.r{text-align:right;white-space:nowrap}.b{font-weight:bold}.mk{font-weight:bold}";
 /** The same rules scoped to .paper for the on-screen preview. */
 export const PAPERCSS = DOCCSS.replace(/(^|\})([^{}]+)\{/g, (_m, b, sel: string) => b + sel.split(',').map((x) => '.paper ' + x.trim().replace(/^body/, '')).join(',') + '{');
 
-const H = (title: string, no: string, date?: string) => `<p class="org"><b>${esc(org().name)}</b>${org().city ? '<br>' + esc(org().city) : ''}</p><h3>${esc(title)}</h3><p class="dn">№ ${esc(no)} от ${date ? fd(date) : '«___» ____________ 20__ г.'}</p>`;
+const H = (title: string, no: string, date?: string) => `<p class="lg">${LOGO_IMG}</p><p class="org"><b>${esc(org().name)}</b>${org().city ? '<br>' + esc(org().city) : ''}</p><h3>${esc(title)}</h3><p class="dn">№ ${esc(no)} от ${date ? fd(date) : '«___» ____________ 20__ г.'}</p>`;
 const KV = (rows: ([string, unknown] | null | false)[]) => `<table class="kv">${rows.filter((x): x is [string, unknown] => !!x).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v) || '&nbsp;'}</td></tr>`).join('')}</table>`;
 const SG = (list: [string, string | undefined][]) => `<table class="sg">${list.map(([role, name]) => `<tr><td>${esc(role)}</td><td class="ln"></td><td>${name ? '/ ' + esc(name) + ' /' : '/ ________________ /'}</td></tr>`).join('')}</table>`;
 const P = (t?: string) => (t ? `<p>${esc(t)}</p>` : '');
@@ -93,13 +94,14 @@ export function printDoc(html: string) {
   const w = f.contentWindow!;
   w.document.open(); w.document.write(wordFile('', html)); w.document.close();
   w.addEventListener('afterprint', () => setTimeout(() => f.remove(), 500));
-  setTimeout(() => { w.focus(); w.print(); }, 50);
+  // The logo has to be decoded first, otherwise it is missing on paper.
+  Promise.all([...w.document.images].map((i) => i.decode().catch(() => {}))).then(() => setTimeout(() => { w.focus(); w.print(); }, 50));
 }
 
 export async function copyDoc(html: string) {
   const tmp = document.createElement('div'); tmp.innerHTML = html;
   try {
-    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([wordFile('', html)], { type: 'text/html' }), 'text/plain': new Blob([tmp.innerText], { type: 'text/plain' }) })]);
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([wordFile('', html.split('data:image/png;base64,' + LOGO_B64).join(new URL('logo.png', location.href.split('#')[0]).href))], { type: 'text/html' }), 'text/plain': new Blob([tmp.innerText], { type: 'text/plain' }) })]);
     toast('Скопировано, вставьте в Word');
   } catch {
     try { await navigator.clipboard.writeText(tmp.innerText); toast('Скопирован текст документа'); }
