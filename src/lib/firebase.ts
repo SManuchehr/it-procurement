@@ -81,17 +81,19 @@ export function fireDb(db: Firestore, me: () => Account | null, pre = ''): Db {
 }
 
 /** Subscribe to everything the role may read, and only to that: the rules refuse wider queries. */
-function listen(db: Firestore, pre: string, me: Account) {
+export function listen(db: Firestore, pre: string, me: Account) {
   setMode('Подключение к общей базе…');
   const slow = setTimeout(() => setMode('Общая база пока недоступна'), 10000), wait = new Set<string>();
   const fail = (name: string) => (e: any) => {
     clearTimeout(slow); setMode('Общая база недоступна (' + (e?.code || name) + ')');
     if (e?.code === 'permission-denied') toast('Нет доступа к разделу «' + name + '». Администратору: опубликуйте правила из файла firestore.rules', 10000);
   };
+  // Without this an empty section that was first answered from the cache would never report that the server has answered too.
+  const live = { includeMetadataChanges: true };
   const got = (k: string, cached: boolean) => { if (!cached) wait.delete(k); if (!wait.size) { clearTimeout(slow); S.ready = true; S.mode = 'Общая база: изменения видят все с доступом'; } emit(); };
-  const col = (name: string, ...c: QueryConstraint[]) => { wait.add(name); onSnapshot(query(collection(db, pre + name), ...c), (s) => { fill(name, s.docs.map((d) => [d.id, d.data()])); got(name, s.metadata.fromCache); }, fail(name)); };
+  const col = (name: string, ...c: QueryConstraint[]) => { wait.add(name); onSnapshot(query(collection(db, pre + name), ...c), live, (s) => { fill(name, s.docs.map((d) => [d.id, d.data()])); got(name, s.metadata.fromCache); }, fail(name)); };
   const all = scopeOf(me.role) === 'all', head = scopeOf(me.role) === 'dept';
-  for (const id of ['org', 'dicts', 'grades']) { wait.add(id); onSnapshot(doc(db, pre + 'settings/' + id), (s) => { fillSetting(id, s.exists() ? s.data() : undefined); got(id, s.metadata.fromCache); }, fail(id)); }
+  for (const id of ['org', 'dicts', 'grades']) { wait.add(id); onSnapshot(doc(db, pre + 'settings/' + id), live, (s) => { fillSetting(id, s.exists() ? s.data() : undefined); got(id, s.metadata.fromCache); }, fail(id)); }
   col('settings/org/templates');
   // Rights decide what is loaded, so a change of one's own rights needs a fresh start of the page.
   const mine = () => roleDef(me.role).acts.slice().sort().join(), had = mine();
