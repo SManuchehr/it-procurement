@@ -1,12 +1,13 @@
 // Asset register: status filters with counters, search, CSV export; a row opens the card with movements.
 import { useState } from 'react';
-import { Download, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { addAssets } from '../lib/ops';
 import { keptFor } from '../lib/logic';
 import { can } from '../lib/roles';
 import { CURS } from '../lib/money';
 import { download } from '../lib/docs';
+import { choices, NONE, NOPICKS, picked, sorted, type By, type Picks, type Sort, type SortKey } from '../lib/register';
 import { addMonths, csvCell, days, daysTo, fd, match, today } from '../lib/util';
 import { BAD, COND, FIX, FREE, OFF, OUT, RES, USE, type Asset } from '../lib/model';
 import { AssetTag, Chips, Drawer, Find, Inv, Loading, Smp, Star, StarNote, typed, warSoon } from './bits';
@@ -18,11 +19,12 @@ import { actions, acts, btn, cx, empty, formGrid, head, lbl, note, rowLink, stac
 type F = 'reg' | 'free' | 'res' | 'use' | 'chk' | 'fix' | 'bad' | 'war' | 'off';
 const fits = (a: Asset, f: F) => ({ reg: a.status !== OFF, free: a.status === FREE && !a.chk, res: a.status === RES, use: a.status === OUT || a.status === USE, chk: !!a.chk, fix: a.status === FIX, bad: a.status === BAD, war: warSoon(a), off: a.status === OFF })[f];
 const LABEL: [F, string, ('wait' | 'red')?][] = [['reg', 'На учёте'], ['free', 'Свободно'], ['res', 'Резерв'], ['use', 'У сотрудников'], ['chk', 'Проверить', 'wait'], ['fix', 'В ремонте', 'wait'], ['bad', 'Неисправно', 'red'], ['war', 'Гарантия до 90 дней', 'wait'], ['off', 'Списано']];
-let saved: { q: string; f: F } = { q: '', f: 'reg' };
+const FILTER: [By, string, string][] = [['type', 'Тип', ''], ['vendor', 'Производитель', 'Не указан'], ['dept', 'Подразделение', 'Без подразделения'], ['holder', 'Пользователь', 'Без пользователя']];
+const ORDER: [SortKey, string][] = [['inv', 'Инв. номер'], ['type', 'Тип'], ['vendor', 'Производитель'], ['model', 'Модель'], ['sn', 'Серийный номер'], ['cond', 'Состояние'], ['holder', 'Пользователь'], ['dept', 'Подразделение'], ['status', 'Статус'], ['acc', 'Принято на учёт'], ['war', 'Гарантия до'], ['cost', 'Стоимость']];
+let saved: { q: string; f: F; p: Picks; s: Sort } = { q: '', f: 'reg', p: NOPICKS, s: { k: 'inv', down: true } };
 
-/** What is on screen goes to the file: filter and search apply. */
-function exportCsv(list: Asset[]) {
-  const A = list.slice().sort((a, b) => (a.inv < b.inv ? -1 : 1));
+/** What is on screen goes to the file: filters, search and order apply. */
+function exportCsv(A: Asset[]) {
   const lines = [['Инв. номер', 'Тип', 'Производитель', 'Модель', 'Параметры', 'Серийный номер', 'Состояние', 'Статус', 'Пользователь', 'Должность', 'Подразделение', 'Принято на учёт', 'Гарантия до', 'Заявка', 'Стоимость', 'Валюта', 'Место хранения'].map(csvCell).join(';')]
     .concat(A.map((a) => [a.inv, a.type || a.name, a.vendor, a.model, a.params, a.sn, a.cond, a.status, a.holder, a.pos, a.dept, fd(a.acc), fd(a.war), a.reqNo, can('commerce') ? a.cost : '', a.cur || S.org.cur, a.loc].map(csvCell).join(';')));
   download('Реестр_IT-активов_' + today() + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv');
@@ -61,9 +63,11 @@ function AddForm({ onClose }: { onClose: () => void }) {
 
 export function Registry() {
   const [v, setV] = useState(saved);
-  const upd = (x: typeof v) => { saved = x; setV(x); }, [add, setAdd] = useState(false), ed = can('stock');
-  const A = Object.values(S.assets).sort((a, b) => (a.inv < b.inv ? 1 : -1));
-  const rows = A.filter((a) => fits(a, v.f) && match(v.q, a.inv, a.name, a.type, a.vendor, a.model, a.params, a.sn, a.holder, a.dept, a.loc, a.status));
+  const upd = (x: typeof v) => { saved = x; setV(x); }, [add, setAdd] = useState(false), [more, setMore] = useState(false), ed = can('stock');
+  const A = Object.values(S.assets), found = A.filter((a) => match(v.q, a.inv, a.name, a.type, a.vendor, a.model, a.params, a.sn, a.holder, a.dept, a.loc, a.status));
+  // Every counter shows what a click on it would leave.
+  const left = found.filter((a) => picked(a, v.p)), rows = sorted(left.filter((a) => fits(a, v.f)), v.s), inTab = found.filter((a) => fits(a, v.f)), some = Object.values(v.p).filter(Boolean).length;
+  const Th = ({ k, t, c }: { k: SortKey; t: string; c?: string }) => { const on = v.s.k === k, Ico = v.s.down ? ArrowDown : ArrowUp; return <th className={c} aria-sort={on ? (v.s.down ? 'descending' : 'ascending') : 'none'}><button type="button" title={'Сортировать: ' + t} className={cx('min-h-0! justify-start gap-0.5 rounded-sm border-0 bg-transparent p-0 text-left text-xs leading-tight whitespace-normal font-medium hover:bg-transparent hover:text-ink hover:underline', on ? 'text-ink' : 'text-mute')} onClick={() => upd({ ...v, s: { k, down: on && !v.s.down } })}>{t}{on && <Ico size={12} className="-mr-1.5 shrink-0" />}</button></th>; };
   return (
     <>
       <div className={head}>
@@ -78,11 +82,18 @@ export function Registry() {
       {!S.ready ? <Loading /> : !A.length ? <div className={tblBox}><p className={empty}>В реестре пока пусто. Добавьте технику, которая уже есть в компании. Новая появится здесь после приёмки по заявке.</p></div> : (
         <>
           <div className="mb-3">
-            <Chips label="Фильтр оборудования" value={v.f} onPick={(f) => upd({ ...v, f })} list={LABEL.filter(([k]) => !['chk', 'bad', 'war', 'fix'].includes(k) || k === v.f || A.some((a) => fits(a, k))).map(([k, l, t]) => [k, l, A.filter((a) => fits(a, k)).length, t])} />
+            <Chips label="Фильтр оборудования" value={v.f} onPick={(f) => upd({ ...v, f })} list={LABEL.filter(([k]) => !['chk', 'bad', 'war', 'fix'].includes(k) || k === v.f || A.some((a) => fits(a, k))).map(([k, l, t]) => [k, l, left.filter((a) => fits(a, k)).length, t])} />
+          </div>
+          <button type="button" className={cx('mb-3 w-full justify-center sm:hidden', some > 0 && 'border-acc bg-sel text-accink')} aria-expanded={more} onClick={() => setMore(!more)}><SlidersHorizontal size={16} />Фильтры и сортировка{some > 0 && ' (' + some + ')'}</button>
+          <div className={cx('mb-3 flex flex-wrap items-end gap-2 max-sm:grid-cols-2', more ? 'max-sm:grid' : 'max-sm:hidden')} role="group" aria-label="Фильтры и сортировка">
+            {FILTER.map(([k, l, none]) => <label key={k} className="min-w-0 sm:w-[160px]"><span className={lbl}>{l}</span><select className={cx('w-full', v.p[k] && 'border-acc bg-sel')} value={v.p[k]} onChange={(e) => upd({ ...v, p: { ...v.p, [k]: e.target.value } })}><option value="">Все</option>{choices(inTab, v.p, k).map(([x, n]) => <option key={x} value={x}>{x === NONE ? none || 'Не указан' : x} ({n})</option>)}</select></label>)}
+            <div className="flex min-w-0 items-end gap-1 max-sm:col-span-2"><label className="min-w-0 flex-1 sm:w-[150px]"><span className={lbl}>Сортировка</span><select className="w-full" value={v.s.k} onChange={(e) => upd({ ...v, s: { k: e.target.value as SortKey, down: false } })}>{ORDER.filter(([k]) => k !== 'cost' || can('commerce')).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+              <button type="button" className="size-9 shrink-0 p-0 pointer-coarse:size-11" aria-label={v.s.down ? 'По убыванию. Сменить на возрастание' : 'По возрастанию. Сменить на убывание'} title={v.s.down ? 'По убыванию' : 'По возрастанию'} onClick={() => upd({ ...v, s: { ...v.s, down: !v.s.down } })}>{v.s.down ? <ArrowDown size={16} /> : <ArrowUp size={16} />}</button></div>
+            {some > 0 && <button type="button" className={cx(btn.quiet, 'max-sm:col-span-2')} onClick={() => upd({ ...v, p: NOPICKS })}><X size={16} />Сбросить</button>}
           </div>
           <div className={tblBox}>
-            <table className={cx(tbl, stack, '[&_td]:px-2 [&_td:first-child]:pl-3 [&_th]:px-2 [&_th:first-child]:pl-3')}>
-              <thead><tr><th>Инв. номер</th><th>Тип</th><th className="sm:max-lg:hidden">Производитель</th><th>Модель</th><th className="sm:max-lg:hidden">Параметры</th><th>Серийный номер</th><th className="sm:max-lg:hidden">Состояние</th><th>Пользователь</th><th>Статус и гарантия</th></tr></thead>
+            <table className={cx(tbl, stack, 'sm:[&_td]:px-1.5 sm:[&_td:first-child]:pl-3 sm:[&_th]:px-1.5 sm:[&_th:first-child]:pl-3')}>
+              <thead><tr>{Th({ k: 'inv', t: 'Инв. номер' })}{Th({ k: 'type', t: 'Тип' })}{Th({ k: 'vendor', t: 'Производитель', c: 'sm:max-lg:hidden' })}{Th({ k: 'model', t: 'Модель' })}<th className="sm:max-lg:hidden">Параметры</th>{Th({ k: 'sn', t: 'Серийный номер' })}{Th({ k: 'cond', t: 'Состояние', c: 'sm:max-lg:hidden' })}{Th({ k: 'holder', t: 'Пользователь' })}{Th({ k: 'status', t: 'Статус и гарантия' })}</tr></thead>
               <tbody>
                 {rows.map((a) => {
                   const w = daysTo(a.war), soon = warSoon(a), kept = keptFor(a), away = a.status === FIX ? -(daysTo(a.since) ?? 0) : 0;
@@ -92,8 +103,8 @@ export function Registry() {
                         {a.reqNo && <span className={cx(note, 'mt-1 block whitespace-nowrap')}>заявка {a.req && S.reqs[a.req] ? <a href={'#z-' + a.req}>{a.reqNo}</a> : a.reqNo}<Smp on={a.sample} /></span>}</span></td>
                       <td className="font-medium" data-l="Тип">{a.type || a.name}</td>
                       <td className="sm:max-lg:hidden" data-l="Производитель">{a.vendor}</td>
-                      <td data-l="Модель"><span>{!(a.model || '').toLowerCase().startsWith((a.vendor || '').toLowerCase()) && <span className="hidden sm:max-lg:inline">{a.vendor} </span>}{a.model}</span></td>
-                      <td className="sm:max-lg:hidden" data-l="Параметры"><span className="line-clamp-2 min-w-[110px] text-xs wrap-anywhere" title={a.params}>{a.params}</span></td>
+                      <td data-l="Модель"><span className="sm:block sm:min-w-[84px] wrap-anywhere">{!(a.model || '').toLowerCase().startsWith((a.vendor || '').toLowerCase()) && <span className="hidden sm:max-lg:inline">{a.vendor} </span>}{a.model}</span></td>
+                      <td className="sm:max-lg:hidden" data-l="Параметры"><span className="line-clamp-2 min-w-[88px] text-xs wrap-anywhere" title={a.params}>{a.params}</span></td>
                       <td className="text-xs whitespace-nowrap max-sm:whitespace-normal" data-l="S/N">{a.sn}</td>
                       <td className="sm:max-lg:hidden" data-l="Состояние">{a.cond}</td>
                       <td data-l="Пользователь"><span>{a.holder || <span className="text-mute">{kept?.emp ? 'для: ' + kept.emp : 'нет'}</span>}{a.dept && <span className={cx(note, 'block')}>{a.dept}</span>}</span></td>
@@ -101,7 +112,7 @@ export function Registry() {
                     </tr>
                   );
                 })}
-                {!rows.length && <tr><td colSpan={9} className="text-mute">{v.q ? 'По запросу «' + v.q + '» ничего не найдено.' : 'Такого оборудования нет.'}</td></tr>}
+                {!rows.length && <tr><td colSpan={9} className="text-mute">{v.q ? 'По запросу «' + v.q + '» ничего не найдено' + (some ? ' с этими фильтрами.' : '.') : some ? 'С этими фильтрами ничего нет.' : 'Такого оборудования нет.'}</td></tr>}
               </tbody>
             </table>
           </div>
