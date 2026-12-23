@@ -105,5 +105,5 @@ Cloud Functions требуют платного тарифа Blaze, поэтом
 
 ## Код
 
-- `src/lib/`: `db.ts` транзакция; `ops.ts` заявки и склад; `buy.ts` закупки, бюджет, курсы; `grades.ts` грейды и подбор; `roles.ts` матрица прав; `migrate.ts`, `backup.ts` перевод, копия, откат; `store.ts` состояние; `firebase.ts` вход и загрузка; `docs.ts`, `buydocs.ts`, `templates.ts` документы; `reports.ts` отчёты.
+- `src/lib/`: `db.ts` транзакция; `ops.ts` заявки и склад; `buy.ts` закупки, бюджет, курсы; `grades.ts` грейды и подбор; `roles.ts` матрица прав; `migrate.ts`, `backup.ts` перевод, копия, откат; `store.ts` состояние; `firebase.ts` вход и загрузка; `docs.ts`, `buydocs.ts`, `templates.ts` документы; `reports.ts` отчёты, `holdxlsx.ts` выгрузка оборудования по сотрудникам в Excel.
 - `src/components/`: экраны. `tests/`: проверки на эмуляторе Firestore.

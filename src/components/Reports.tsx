@@ -2,7 +2,10 @@
 import { useState } from 'react';
 import { Copy, Download } from 'lucide-react';
 import { copyDoc, download, saveDoc } from '../lib/docs';
+import { holdXlsx } from '../lib/holdxlsx';
+import { XLSXM } from '../lib/kp';
 import { REPS, repData, repDoc, type RepOpts } from '../lib/reports';
+import { S } from '../lib/store';
 import { csvCell, fd, today } from '../lib/util';
 import { btn, cx, head, note, tbl, tblBox } from '../ui';
 
@@ -30,8 +33,9 @@ export function Reports() {
         <div className="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div><h2>{D.t}</h2><p className={cx(note, 'mt-1')}>{D.sub}. Учебные примеры не учитываются.</p></div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={btn.hot} onClick={() => saveDoc(D.t, fd(today()), repDoc(D))}><Download size={16} />Скачать Word</button>
-            <button type="button" onClick={csv}><Download size={16} />Excel (CSV)</button>
+            {o.k === 'hold' && <button type="button" className={btn.hot} title="Всё оборудование одной таблицей: сотрудник указан в каждой строке" onClick={() => download('Оборудование_по_сотрудникам_' + today() + '.xlsx', holdXlsx(Object.values(S.assets)), XLSXM)}><Download size={16} />Скачать Excel</button>}
+            <button type="button" className={o.k === 'hold' ? undefined : btn.hot} onClick={() => saveDoc(D.t, fd(today()), repDoc(D))}><Download size={16} />Скачать Word</button>
+            {o.k !== 'hold' && <button type="button" onClick={csv}><Download size={16} />Excel (CSV)</button>}
             <button type="button" className={btn.quiet} onClick={() => copyDoc(repDoc(D))}><Copy size={16} />Копировать</button>
           </div>
         </div>
