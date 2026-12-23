@@ -23,7 +23,7 @@ function find(raw: string): Hit[] {
   const A = Object.values(S.assets).filter((a) => has(a.inv, a.sn, aName(a), a.params, a.holder, a.dept)).slice(0, 6)
     .map((a) => ({ k: 'a' + a.id, group: 'Оборудование', main: a.inv + ' · ' + aName(a), sub: a.holder || <AssetTag a={a} />, run: () => openMove(a.id) }));
   const P = Object.values(S.staff).filter((p) => p.name && has(p.name, p.pos, p.posTj)).slice(0, 6)
-    .map((p) => ({ k: 'p' + p.id, group: 'Сотрудники', main: p.name!, sub: p.pos || '', run: () => { showPerson(p.id); go('shtat'); } }));
+    .map((p) => ({ k: 'p' + p.id, group: 'Сотрудники', main: p.name!, sub: p.gone ? 'уволен(а)' : p.pos || '', run: () => { showPerson(p.id); go('shtat'); } }));
   const Z = can('commerce') ? Object.values(S.purs).filter((p) => has(p.no, p.emp, offerOf(p)?.sup)).slice(0, 6).map((p) => ({ k: 'z' + p.id, group: 'Закупки', main: p.no + ' · ' + (offerOf(p)?.sup || p.emp), sub: <PurTag st={p.status} />, run: () => go('p-' + p.id) })) : [];
   return [...R, ...Z, ...A, ...P];
 }

@@ -56,7 +56,7 @@ function ScanAll({ c, put, onClose }: { c: Check; put: (m: Marks) => void; onClo
 
 function Row({ k, i, edit, put }: { k: string; i: Item; edit: boolean; put: (m: Marks) => void }) {
   const [ask, setAsk] = useState<'' | 'who' | 'more'>(''), rare = i.st === 'place' || i.st === 'dmg' || i.st === 'look';
-  const people = [...new Set([...Object.values(S.staff).map((p) => p.name || ''), ...Object.values(S.assets).map((a) => a.holder)])].filter((n) => n && nk(n) !== nk(i.holder)).sort((a, b) => a.localeCompare(b, 'ru'));
+  const people = [...new Set([...Object.values(S.staff).map((p) => (p.gone ? '' : p.name || '')), ...Object.values(S.assets).map((a) => a.holder)])].filter((n) => n && nk(n) !== nk(i.holder)).sort((a, b) => a.localeCompare(b, 'ru'));
   const B = (on: boolean, tone: string, text: string, f: () => void) => <button type="button" aria-pressed={on} className={cx('justify-center px-3', on && tone)} onClick={f}>{text}</button>;
   return (
     <li className="grid gap-2 border-t border-t-rule py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">

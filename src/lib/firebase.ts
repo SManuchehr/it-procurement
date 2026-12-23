@@ -113,7 +113,7 @@ export function listen(db: Firestore, pre: string, me: Account) {
   if (all) { col('requests'); col('assets'); col('staff'); }
   else if (head) { const own = where('dept', '==', me.dept || '-'); col('requests', own); col('assets', own); col('staff', own); }
   else { col('requests', where('empMail', '==', me.email)); col('assets', where('hmail', '==', me.email)); }
-  if (can('commerce')) { col('purchases'); col('budgets'); col('suppliers'); col('rates'); col('ledger'); }
+  if (can('commerce')) { col('prices'); col('purchases'); col('budgets'); col('suppliers'); col('rates'); col('ledger'); }
   if (can('journal')) col('journal', orderBy('at', 'desc'), limit(400));
   if (can('access')) onSnapshot(collection(db, pre + 'roles'), (s) => { S.acc = s.docs.map((x) => ({ email: x.id, role: '', ...x.data() })).sort((a, b) => (a.email < b.email ? -1 : 1)); emit(); }, () => { S.acc = []; emit(); });
 }

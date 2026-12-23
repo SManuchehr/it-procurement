@@ -126,7 +126,7 @@ test('каждая роль читает всё, что загружает пр�
     L.push(getDocs(c('settings/org/templates')), getDoc(doc(fs(u), 'roles/' + u + '@test.tj')), getDocs(c('rights')));
     if (on('all')) L.push(...['requests', 'assets', 'staff', 'checks'].map((n) => getDocs(c(n))));
     else if (u === 'head') L.push(...['requests', 'assets', 'staff'].map((n) => getDocs(query(c(n), where('dept', '==', 'Продажи'))))); else L.push(getDocs(query(c('requests'), where('empMail', '==', 'emp@test.tj'))), getDocs(query(c('assets'), where('hmail', '==', 'emp@test.tj'))));
-    if (on('commerce')) L.push(...['purchases', 'budgets', 'suppliers', 'rates', 'ledger'].map((n) => getDocs(c(n))), getDocs(query(c('docs'), where('ref', '==', 'x'))));
+    if (on('commerce')) L.push(...['prices', 'purchases', 'budgets', 'suppliers', 'rates', 'ledger'].map((n) => getDocs(c(n))), getDocs(query(c('docs'), where('ref', '==', 'x'))));
     if (on('journal')) L.push(getDocs(query(c('journal'), orderBy('at', 'desc'), limit(400))));
     if (on('access')) L.push(getDocs(c('roles')));
     if (u === 'admin' || u === 'sysadmin') L.push(...['journal', 'docs', 'archive', 'files'].map((n) => getDocs(c(n))));

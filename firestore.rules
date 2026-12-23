@@ -114,10 +114,13 @@ service cloud.firestore {
       allow delete: if removes();
     }
 
+    // Цена хранится отдельно, в prices: внутри карточки её прочитал бы каждый, кто видит карточку. В старой карточке она может остаться до переноса.
+    // Запись без статуса — откат на версию 3.2, его делает только суперадминистратор.
+    function priceless(d) { return !d.json.matches('(?s).*"cost":.*'); }
     match /assets/{id} {
       allow read: if staff() || myDept() || own(O().hmail);
-      allow create: if mine() && journaled() && (boss() || (stock() && N().rev == 1 && N().status in ['Свободно', 'Зарезервировано'] && numbered()));
-      allow update: if mine() && next() && journaled() && (hasRole(['admin']) || 'status' in O())
+      allow create: if mine() && journaled() && priceless(N()) && (boss() || (stock() && N().rev == 1 && N().status in ['Свободно', 'Зарезервировано'] && numbered()));
+      allow update: if mine() && next() && journaled() && (priceless(N()) || !priceless(O()) || (boss() && !('status' in N()))) && (hasRole(['admin']) || 'status' in O())
         // Одна единица — одна заявка: занятую нельзя перехватить, свободную можно взять только исправной и проверенной.
         && (O().get('res', '') == '' || N().res in ['', O().res])
         && (N().res == '' || O().get('res', '') == N().res || !('status' in O())
@@ -129,6 +132,12 @@ service cloud.firestore {
           || (hands() && keeps('res') && keeps('holder') && N().status in ['Свободно', 'Неисправно', 'В ремонте', 'В эксплуатации', 'Выдано', 'Зарезервировано']
             && (keeps('status') || O().status in ['Свободно', 'Неисправно', 'В ремонте'])));
       allow delete: if removes() && O().get('status', 'Свободно') == 'Свободно';
+    }
+
+    match /prices/{id} {
+      allow read: if commerce();
+      allow create, update: if mine() && journaled() && commerce() && stock();
+      allow delete: if removes();
     }
 
     // Номера, занятые навсегда: прежние, назначенные вручную и номера удалённых карточек.

@@ -1,7 +1,7 @@
 // User Word templates (.docx with {tags}) filled by docxtemplater, and starter templates.
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
-import { S, toast } from './store';
+import { priced, S, toast } from './store';
 import { d, org, reqAssets, rno } from './logic';
 import { kpAnalyze, kpNum } from './kp';
 import { download } from './docs';
@@ -34,7 +34,7 @@ export function reqData(r: OldReq, n: number, x: StageData) {
   });
 }
 export function mvData(a: Asset, m: Move) {
-  const o = org(), f = m.from || {}, row = eqRow(a, 0);
+  const o = org(), f = m.from || {}, row = eqRow(priced(a), 0);
   return Object.assign(baseData(), row, { 'Номер': m.no || a.inv, 'Дата': fd(m.d), 'Действие': m.a, 'Причина': m.why || '', 'Техсостояние': m.state || '', 'Комиссия': m.com || '', 'Прежний_пользователь': f.holder || 'склад', 'Прежнее_подразделение': f.dept || '', 'Новый_пользователь': m.emp || '', 'Новая_должность': m.pos || '', 'Новое_подразделение': m.dept || '', 'Сотрудник': m.emp || f.holder || '', 'Должность': m.pos || f.pos || '', 'Подразделение': m.dept || f.dept || '', 'Передал': o.it, 'Принял': m.emp || o.it, 'Комментарий': m.why || '', 'Оборудование': (m.with || [a.id]).map((i, k) => eqRow((i === a.id ? a : S.assets[i]) || {}, k)) });
 }
 

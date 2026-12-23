@@ -102,7 +102,7 @@ function Body({ a, hist, first }: { a: Asset; hist?: number; first?: string }) {
             </>}
             <label><span className={lbl}>Дата<Star /></span><input type="date" required value={m.d} onChange={(e) => setF('d', e.target.value)} /></label>
             <label><span className={lbl}>Техническое состояние</span><select value={m.state} onChange={(e) => setF('state', e.target.value)}>{TECH_STATES.map((x) => <option key={x}>{x}</option>)}</select></label>
-            <label className="col-span-full"><span className={lbl}>Причина</span><input value={m.why} placeholder="Увольнение, замена, поломка" onChange={(e) => setF('why', e.target.value)} /></label>
+            <label className="col-span-full"><span className={lbl}>Причина{m.a === MOVES[4] && <Star />}</span><input required={m.a === MOVES[4]} value={m.why} placeholder={m.a === MOVES[4] ? 'Почему списываем: не подлежит ремонту, устарело' : 'Увольнение, замена, поломка'} onChange={(e) => setF('why', e.target.value)} /></label>
             <label className="col-span-full"><span className={lbl}>{m.a === 'Списание' ? 'Члены комиссии (через запятую)' : 'Присутствовали (через запятую)'}</span><input value={m.com} onChange={(e) => setF('com', e.target.value)} /></label>
             <div className={acts}><button type="submit" className={btn.hot} disabled={busy}>{MOVEDOC[m.a] ? 'Оформить и сформировать акт' : 'Сохранить'}</button></div>
           </form>

@@ -2,8 +2,9 @@
 // until the server has accepted the whole set of changes. The rules check the plain fields next to the JSON text.
 import { clone, uid } from './util';
 import type { Account } from './store';
+import { roleCan } from './roles';
 
-export type Col = 'requests' | 'assets' | 'staff' | 'settings' | 'settings/org/templates' | 'suppliers' | 'rates' | 'files' | 'docs' | 'counters' | 'journal' | 'ledger' | 'budgets' | 'purchases' | 'archive' | 'roles' | 'public' | 'rights' | 'checks' | 'repairs' | 'inv' | `files/${string}/parts`;
+export type Col = 'requests' | 'assets' | 'staff' | 'settings' | 'settings/org/templates' | 'suppliers' | 'rates' | 'files' | 'docs' | 'counters' | 'journal' | 'ledger' | 'budgets' | 'purchases' | 'archive' | 'roles' | 'public' | 'rights' | 'checks' | 'repairs' | 'inv' | 'prices' | `files/${string}/parts`;
 export type Doc = Record<string, any>;
 
 /** Message for the user; anything else is shown as a technical error. */
@@ -74,6 +75,15 @@ export class T {
     this.put('counters', key, { n: from + n });
     return from + 1;
   }
+  /** The price of a unit is kept apart from its card: everyone who sees the card could read it there. */
+  private split(id: string, o: Doc | null): Doc | null {
+    if (!o) { this.raw.del('prices/' + id); return o; }
+    const { cost, cur, ...x } = o, sees = roleCan(this.me.role, 'commerce') && roleCan(this.me.role, 'stock'), was = this.read.get('assets/' + id);
+    // A card from before version 4.7 changed by someone who may not see prices stays as it is until the prices are moved.
+    if (!sees) return was && 'cost' in was ? { ...x, cost: was.cost, ...(was.cur ? { cur: was.cur } : {}) } : x;
+    if (String(cost ?? '') !== '' || ('cost' in o && this.read.get('prices/' + id))) this.raw.set('prices/' + id, encode('prices', { id, cost: cost ?? '', cur: cur || '', op: this.op }, this.me.email));
+    return x;
+  }
   /** Hand the changes over; the server applies all of them or none. */
   flush() {
     const assets = [...this.out.entries()].filter(([, v]) => v.col === 'assets' && v.o).map(([k]) => k.split('/')[1]);
@@ -81,7 +91,10 @@ export class T {
       const N = this.notes.length ? this.notes : [{ act: 'Изменение', txt: '' }];
       this.put('journal', this.op, { act: N[0].act, txt: N.map((n) => n.txt).filter(Boolean).join('; ').slice(0, 1500), ref: N.find((n) => n.ref)?.ref || '', assets, name: this.me.name });
     }
-    for (const [k, v] of this.out) if (v.o) this.raw.set(k, encode(v.col, v.o, this.me.email)); else this.raw.del(k);
+    for (const [k, v] of this.out) {
+      if (v.col === 'assets') v.o = this.split(k.split('/')[1], v.o);
+      if (v.o) this.raw.set(k, encode(v.col, v.o, this.me.email)); else this.raw.del(k);
+    }
     for (const [k, v] of this.plain) this.raw.set(k, v);
   }
 }

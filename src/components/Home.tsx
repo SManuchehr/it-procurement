@@ -4,6 +4,7 @@ import { ArrowRight, Plus } from 'lucide-react';
 import { S } from '../lib/store';
 import { duty, forecast, forMe, idleDays, isLate, isOpen, PHASE, phase, phases, rno, spentBy, yearBuds, type Phase } from '../lib/logic';
 import { compare, overGuide } from '../lib/buy';
+import { accessOf, unsettled } from '../lib/leave';
 import { can, role, scope, writer } from '../lib/roles';
 import { left, sum, sumC } from '../lib/money';
 import { aName, FIX, FREE, OFF, RES, type Req } from '../lib/model';
@@ -17,6 +18,7 @@ import { HireButton } from './HireForm';
 import { lateEta, offerOf } from './Purchases';
 import { dueText } from './Request';
 import { openMove } from './MoveDialog';
+import { showPerson } from './Staff';
 import { btn, cx, head, note, panel, stack, tbl } from '../ui';
 
 const Row = ({ href, main, sub, side, bad }: { href: string; main: ReactNode; sub?: ReactNode; side?: ReactNode; bad?: boolean }) => (
@@ -29,7 +31,9 @@ const need = (r: Req) => (r.lines.length ? r.lines.map((l) => l.type) : r.need).
 function Tasks() {
   const D = duty(), open = Object.values(S.reqs).filter(isOpen).sort((a, b) => (isLate(b) ? 1 : 0) - (isLate(a) ? 1 : 0) || ((a.due || '9') < (b.due || '9') ? -1 : 1));
   const G = D.map((p) => [p, open.filter((r) => phases(r).includes(p) && forMe(r, p))] as [Phase, Req[]]).filter(([, L]) => L.length), back = can('repair') ? Object.values(S.assets).filter((a) => a.chk) : [], fix = can('repair') || can('stock') ? Object.values(S.repairs).filter((x) => x.status === 'new').sort((a, b) => (a.made < b.made ? -1 : 1)) : [];
-  if (!G.length && !back.length && !fix.length) return <section className={panel}><h2>Ждёт вас</h2><p className="mt-2 text-mute">Сейчас ничего. Новые задачи появятся здесь сами.</p></section>;
+  // Whoever takes equipment back sees who still has some; whoever keeps the list sees who can be finished; access is closed by those who give it.
+  const out = Object.values(S.staff).filter((p) => p.leave && (p.gone ? can('access') && accessOf(p) : can('staff') || (can('stock') && unsettled(p).eq.length))).sort((a, b) => (a.leave! < b.leave! ? -1 : 1));
+  if (!G.length && !back.length && !fix.length && !out.length) return <section className={panel}><h2>Ждёт вас</h2><p className="mt-2 text-mute">Сейчас ничего. Новые задачи появятся здесь сами.</p></section>;
   return (
     <section className={panel}>
       <h2 className="mb-1">Ждёт вас</h2>
@@ -37,6 +41,7 @@ function Tasks() {
         {G.map(([p, L]) => <div key={p}><h3 className="mt-3">{PHASE[p][0]} <span className="font-normal text-mute tabular-nums">{L.length}</span></h3>
           <List>{L.slice(0, 6).map((r) => { const pur = ['finance', 'order', 'delivery', 'offers'].includes(p) && Object.values(S.purs).find((z) => z.req === r.id && z.status === ({ offers: 'draft', finance: 'approval', order: 'approved', delivery: 'ordered' } as Record<string, string>)[p]); return <Row key={r.id} href={pur ? '#p-' + pur.id : '#z-' + r.id} main={r.emp} sub={rno(r) + ' · ' + r.dept + ' · ' + need(r)} bad={isLate(r)} side={p === 'delivery' && pur ? 'поставка ' + fd(pur.order?.eta) : dueText(r) || (idleDays(r) > 2 ? 'без движения ' + days(idleDays(r)) : '')} />; })}</List>
           {L.length > 6 && <button type="button" className={cx(btn.link, 'mt-1')} onClick={() => showBoard('mine')}>Ещё {L.length - 6}</button>}</div>)}
+        {out.length > 0 && <div><h3 className="mt-3">Увольняются <span className="font-normal text-mute tabular-nums">{out.length}</span></h3><ul className="-mx-2 m-0 mt-1 grid list-none gap-0.5 p-0">{out.slice(0, 8).map((p) => { const u = unsettled(p), late = !p.gone && daysTo(p.leave)! < 0; return <li key={p.id}><a href="#shtat" onClick={() => showPerson(p.id)} className="flex items-baseline justify-between gap-4 rounded-lg px-2 py-1.5 text-ink no-underline hover:bg-soft"><span><span className="font-medium">{p.name}</span><span className={cx(note, 'block')}>{p.gone ? 'закрыть доступ в приложение' : u.eq.length ? 'принять техники: ' + u.eq.length : u.reqs.length ? 'закрыть заявки: ' + u.reqs.length : 'всё сдано, можно завершить'}</span></span><span className={cx('shrink-0 text-right text-xs', late ? 'font-medium text-bad' : 'text-mute')}>{fd(p.gone || p.leave)}</span></a></li>; })}</ul></div>}
         {fix.length > 0 && <div><h3 className="mt-3">Заявки на ремонт <span className="font-normal text-mute tabular-nums">{fix.length}</span></h3><List>{fix.slice(0, 8).map((x) => <Row key={x.id} href={'#a-' + encodeURIComponent(S.assets[x.asset]?.inv || x.inv)} main={x.name} sub={x.txt} side={x.holder || x.who} />)}</List></div>}
         {back.length > 0 && <div><h3 className="mt-3">Проверить возвращённое <span className="font-normal text-mute tabular-nums">{back.length}</span></h3><ul className="m-0 mt-1 grid list-none gap-1 p-0">{back.slice(0, 6).map((a) => <li key={a.id}><button type="button" className={cx(btn.quiet, '-ml-2 px-2 font-normal text-ink')} onClick={() => openMove(a.id)}><Inv>{a.inv}</Inv>{aName(a)}</button></li>)}</ul></div>}
       </div>

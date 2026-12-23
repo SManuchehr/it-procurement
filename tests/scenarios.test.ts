@@ -131,7 +131,7 @@ test('H: увольнение: возврат на склад, история ц
 
 test('I: финансы не меняют склад, NavTech не утверждает закупки', async () => {
   const b = await budget(50000); await stock(1); const a = Object.values(S.assets)[0], r = await accepted(['Монитор']), p = await toFinance(r, (p) => [offer(p, 'А', 900)]);
-  await denied(as('fin', (t) => ops.editAsset(t, a.id, { type: 'Ноутбук', loc: 'Сейф' }))); await denied(as('fin', (t) => ops.move(t, [a.id], { d: D, a: MOVES[4] }))); await denied(as('fin', (t) => ops.addAssets(t, NB, ['X'])));
+  await denied(as('fin', (t) => ops.editAsset(t, a.id, { type: 'Ноутбук', loc: 'Сейф' }))); await denied(as('fin', (t) => ops.move(t, [a.id], { d: D, a: MOVES[4], why: 'x' }))); await denied(as('fin', (t) => ops.addAssets(t, NB, ['X'])));
   for (const u of ['editor', 'sysadmin', 'buyer', 'store', 'it', 'head', 'viewer']) await denied(as(u, (t) => buy.approve(t, p.id, { pick: 0, budget: b.id, cat: '', why: '' })));
   await denied(as('editor', (t) => buy.changeBudget(t, b.id, { total: 9900000, lims: {} }, 'x'))); expect(S.purs[p.id].status).toBe('approval'); expect(S.buds[b.id].reserved).toBe(0); void req;
 });

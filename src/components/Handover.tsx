@@ -19,11 +19,11 @@ export async function saveAct(a: Asset, m: Move, html?: string) {
   if (S.tpl[id] && (await fillTpl(id, t + ' ' + (m.no || a.inv), mvData(a, m)))) return;
   saveDoc(t, m.no || a.inv, html || moveDoc(a, m));
 }
-export function Handover({ person, back, onBack }: { person: { name: string; pos?: string }; back: boolean; onBack: () => void }) {
+export function Handover({ person, back, why = '', onBack }: { person: { name: string; pos?: string }; back: boolean; why?: string; onBack: () => void }) {
   const list = back ? holds(person.name) : freeAssets();
   const [ids, setIds] = useState<string[]>(() => (back ? list.map((a) => a.id) : []));
   const [q, setQ] = useState('');
-  const [f, setF] = useState({ d: today(), state: TECH_STATES[0], why: '', dept: knownDept(person.name) });
+  const [f, setF] = useState({ d: today(), state: TECH_STATES[0], why, dept: knownDept(person.name) });
   const [act, setAct] = useState<{ a: Asset; m: Move } | null>(null), [busy, setBusy] = useState(false);
   const paper = useRef<PaperHandle>(null);
   const backBtn = <button type="button" className={cx(btn.quiet, 'mb-3 -ml-2 px-2')} onClick={onBack}><ArrowLeft size={16} />{person.name}</button>;

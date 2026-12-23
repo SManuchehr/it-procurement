@@ -56,6 +56,7 @@ export function checkRows(rows: HrRow[]): Checked[] {
     const add = { addPos: !pos0, addDept: !dept0 }, twin = personByName(r.emp);
     if (!pos0) return out('ask', 'Новая должность: «' + r.pos + '». При отправке добавится в справочник', add);
     if (!dept0) return out('ask', 'Новое подразделение: «' + r.dept + '». При отправке добавится в справочник', add);
+    if (twin?.gone) return out('ask', 'Работал здесь раньше: вернётся в список сотрудников');
     if (twin) return out('ask', 'Уже есть в списке сотрудников' + (twin.pos ? ': ' + twin.pos : ''));
     if (r.due < today()) return out('ask', 'Дата выхода уже прошла');
     if (odd) return out('ask', 'В файле грейд ' + named!.id + ', а к должности подходит ' + best!.id);

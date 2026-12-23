@@ -13,7 +13,7 @@ const DLKEY: Record<string, string> = Object.fromEntries(DICTS.map(([k, , id]) =
 
 /** Values of a list id: reference lists, or staff names for dl-emps. */
 export function listValues(id: string): string[] {
-  if (id === 'dl-emps') return Object.values(S.staff).map((p) => p.name || '').filter(Boolean);
+  if (id === 'dl-emps') return Object.values(S.staff).map((p) => (p.gone ? '' : p.name || '')).filter(Boolean);
   if (id === 'dl-sup') return dictList('suppliers');
   const k = DLKEY[id];
   return k ? dictList(k).filter(Boolean) : [];

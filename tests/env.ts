@@ -27,7 +27,7 @@ export async function reset() {
 export const raw = (f: (set: (p: string, v: any) => Promise<void>) => Promise<void>) => env.withSecurityRulesDisabled(async (c) => { const db = c.firestore(); await f((p, v) => db.doc(p).set(v)); });
 /** Load the state the way listeners do, past the rules: tests look at the result, not at the screen. */
 export async function pull() {
-  await env.withSecurityRulesDisabled(async (c) => { const db = c.firestore() as unknown as Firestore; for (const [col] of PARTS) { const s = await getDocs(collection(db, col)); fill(col, s.docs.map((d) => [d.id, d.data()])); } });
+  await env.withSecurityRulesDisabled(async (c) => { const db = c.firestore() as unknown as Firestore; for (const col of [...PARTS.map(([c]) => c), 'prices']) { const s = await getDocs(collection(db, col)); fill(col, s.docs.map((d) => [d.id, d.data()])); } });
   fillSetting('x', undefined);
 }
 /** One operation as this user, then the fresh state. */

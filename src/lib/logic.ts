@@ -1,6 +1,6 @@
 // Questions to the state: who holds what, what is free, what waits for whom. Changes are made in ops.ts and buy.ts.
 import { S } from './store';
-import { rno as no } from './ops';
+import { personByName, rno as no } from './ops';
 import { daysTo, nk } from './util';
 import { fromC } from './money';
 import { compare } from './buy';
@@ -10,6 +10,7 @@ import { FIX, FREE, OUT, RES, USE, type Asset, type Line, type OldReq, type Purc
 
 export const org = () => S.org;
 export const rno = no;
+export { personByName };
 type AnyReq = OldReq & { assets?: string[] };
 export const reqAssets = (r: Req | AnyReq): Asset[] => ('v' in r ? r.lines.map((l) => l.asset) : r.assets || []).map((i) => S.assets[i || '']).filter(Boolean).sort((a, b) => (a.inv < b.inv ? -1 : 1));
 /** Saved data of stage n of the document forms (empty object when not filled). */
@@ -51,7 +52,6 @@ export const WAY: { k: Phase[]; t: string }[] = [{ k: ['check', 'back', 'exc'], 
 const HELD = [OUT, USE, FIX];
 export const isHeld = (a: Asset) => HELD.includes(a.status) && !!a.holder;
 export const holds = (name?: string) => { const k = nk(name); return k ? Object.values(S.assets).filter((a) => isHeld(a) && nk(a.holder) === k).sort((a, b) => (a.inv < b.inv ? -1 : 1)) : []; };
-export const personByName = (name?: string) => { const k = nk(name); return k ? Object.values(S.staff).find((p) => p.name && nk(p.name) === k) : undefined; };
 /** Can be given out right now: free, checked and not reserved. */
 export const freeAssets = () => Object.values(S.assets).filter((a) => a.status === FREE && !a.chk && !a.res).sort((a, b) => (a.inv < b.inv ? -1 : 1));
 export const keptFor = (a: Asset) => (a.status === RES && a.res ? S.reqs[a.res] : undefined);

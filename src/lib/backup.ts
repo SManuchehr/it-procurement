@@ -1,5 +1,5 @@
 // Copy of the whole database in one file, loading it back, moving records of version 3 and going back to them.
-import { listDocs, rawReqs, readDoc, runNow, S } from './store';
+import { listDocs, pricesInside, rawReqs, readDoc, runNow, S } from './store';
 import { need, type Col, type Doc, type T } from './db';
 import { grades0 } from './grades';
 import { upgradeAll } from './migrate';
@@ -55,6 +55,12 @@ export async function moveAll(tick: (n: number, all: number) => void) {
   for (const [id, r] of Object.entries(u.reqs)) if (rawReqs.requests[id].legacy) one('requests', id, r);
   bad = await each(L, tick); if (!bad.length) await runNow(async (t) => { t.put('settings', 'state', { v: 4, at: new Date().toISOString() }); t.note('Перевод данных', 'Данные переведены в формат версии 4'); });
   return bad;
+}
+/** Take the prices out of the cards. In groups, each with one line in the journal; can be started again. */
+export async function movePrices(tick: (n: number, all: number) => void) {
+  const ids = pricesInside(), L: [string, Step][] = [];
+  for (let i = 0; i < ids.length; i += 20) { const part = ids.slice(i, i + 20); L.push(['Цены ' + (i + 1) + '–' + (i + part.length), async (t) => { for (const id of part) { const a = await t.get('assets', id); if (a) t.put('assets', id, a); } t.note('Перенос цен', 'Карточек: ' + part.length); }]); }
+  return each(L, tick);
 }
 /** Put the originals back for version 3.2. Work done after the move stays in the database but version 3.2 does not see it. */
 export async function moveBack(originals: Doc[], tick: (n: number, all: number) => void) {

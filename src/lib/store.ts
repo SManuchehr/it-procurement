@@ -7,7 +7,7 @@ import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Led
 import type { Grade } from './grades';
 import type { Check } from './stocktake';
 import { upgradeAll } from './migrate';
-import { scopeOf, type RoleDef } from './roles';
+import { roleCan, scopeOf, type RoleDef } from './roles';
 
 export interface Access {
   email: string; role: string; dept?: string; name?: string;
@@ -25,6 +25,8 @@ export const S = {
   /** Grade bound to a position: normalized position -> grade id. */
   posGrade: {} as Record<string, string>,
   ...EMPTY(),
+  /** What a unit cost; loaded only for roles that may see it and shown as part of the card. */
+  prices: {} as Record<string, { cost: string | number; cur?: string }>,
   /** All data has arrived: until then an empty list means "loading", not "nothing here". */
   ready: false,
   /** Records of version 3 are still in the database: they are shown converted, but have to be moved before work. */
@@ -92,12 +94,18 @@ export const delTpl = (id: string, msg: string) => act(async (t) => { t.del('set
 export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights'], ['checks', 'checks'], ['repairs', 'repairs']];
 /** Raw records as they came, kept to convert old ones once everything has arrived. */
 export const rawReqs: { requests: Record<string, Doc>; assets: Record<string, Doc> } = { requests: {}, assets: {} };
+/** Cards that still carry the price inside, from before version 4.7. */
+export const pricesInside = () => (S.legacy ? [] : Object.entries(rawReqs.assets).filter(([, a]) => 'cost' in a || 'cur' in a).map(([id]) => id));
+/** The card together with its price. Inside an operation the card comes without it. */
+export const priced = <A extends { id?: string }>(a: A): A => { const p = a.id && S.prices[a.id]; return p ? { ...a, cost: p.cost, cur: p.cur } : a; };
 export function fill(col: string, docs: [string, Doc][]) {
+  if (col === 'prices') { S.prices = Object.fromEntries(docs) as typeof S.prices; for (const id in S.assets) S.assets[id] = priced(S.assets[id]); return; }
   const m = Object.fromEntries(docs.map(([id, v]) => [id, decode(col, id, v)]));
   if (col === 'requests' || col === 'assets') {
     rawReqs[col] = m; const old = Object.values(rawReqs.requests).concat(Object.values(rawReqs.assets)).some((x) => x.legacy);
     S.legacy = old;
     if (old) { const u = upgradeAll(rawReqs.requests, rawReqs.assets); S.reqs = u.reqs; S.assets = u.assets; } else { S.reqs = rawReqs.requests as any; S.assets = rawReqs.assets as any; }
+    S.assets = Object.fromEntries(Object.entries(S.assets).map(([id, a]) => [id, priced(a)]));
   } else (S as any)[PARTS.find(([c]) => c === col)![1]] = m;
 }
 export function fillSetting(id: string, v: Doc | undefined) {
@@ -126,6 +134,7 @@ export function openLocal() {
 export function attachMemory(docs: Map<string, Doc>, save?: () => void) {
   const refill = () => {
     for (const [c] of PARTS) fill(c, [...docs].filter(([k]) => k.startsWith(c + '/') && !k.slice(c.length + 1).includes('/')).map(([k, v]) => [k.slice(c.length + 1), v]));
+    fill('prices', S.me && !roleCan(S.me.role, 'commerce') ? [] : [...docs].filter(([k]) => k.startsWith('prices/')).map(([k, v]) => [k.slice(7), v]));
     for (const i of ['org', 'dicts', 'grades']) fillSetting(i, docs.get('settings/' + i));
     // Trying out a role: show what the server would give it.
     const me = S.me, sc = me ? scopeOf(me.role) : 'all', only = <X extends object>(m: Record<string, X>, f: (x: any) => boolean) => Object.fromEntries(Object.entries(m).filter(([, x]) => f(x)));
@@ -142,7 +151,7 @@ export function attachMemory(docs: Map<string, Doc>, save?: () => void) {
 export let readDoc: (path: string) => Promise<Doc | undefined> = async (p) => runOp(db!, async (t) => t.get(p.slice(0, p.lastIndexOf('/')) as any, p.slice(p.lastIndexOf('/') + 1)));
 /** Records of a collection, all or those with the given value; for data that is not kept in the state. */
 export let listDocs: (col: string, field?: string, value?: string) => Promise<Doc[]> = async () => [];
-export function attachShared(x: Db, read: typeof readDoc, list: typeof listDocs) { db = x; shared = true; readDoc = read; listDocs = list; Object.assign(S, EMPTY()); }
+export function attachShared(x: Db, read: typeof readDoc, list: typeof listDocs) { db = x; shared = true; readDoc = read; listDocs = list; Object.assign(S, EMPTY(), { prices: {} }); }
 /** One transaction without messages, for long jobs that report by themselves. */
 export const runNow = <R>(f: (t: T) => Promise<R>) => runOp(db!, f);
 export const useDb = (x: Db, list = listDocs) => { db = x; listDocs = list; };

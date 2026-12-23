@@ -1,8 +1,8 @@
 // Settings for administrators: who may do what, copy of the database, moving old records, the common journal.
 import { useState } from 'react';
 import { Check, Download, Pencil, Plus, Upload } from 'lucide-react';
-import { act, listDocs, S, toast, type Access as Acc } from '../lib/store';
-import { fullBackup, loadCopy, moveAll, moveBack, planMove, readCopy } from '../lib/backup';
+import { act, listDocs, pricesInside, S, toast, type Access as Acc } from '../lib/store';
+import { fullBackup, loadCopy, moveAll, moveBack, movePrices, planMove, readCopy } from '../lib/backup';
 import { need } from '../lib/db';
 import { ACT_NAME, baseDef, can, flip, GROUPS, isBase, role, roleCan, roleDef, roleName, roles, scopeOf, type Act, type RoleDef } from '../lib/roles';
 import { dictList } from '../lib/logic';
@@ -108,7 +108,7 @@ export const LegacyBar = () => (S.legacy && S.ready ? <p className="mb-4 flex fl
 export const startTab = { k: '' };
 
 export function Copies() {
-  const [run, setRun] = useState(''), [has, setHas] = useState(false), [bad, setBad] = useState<string[]>([]), [copy, setCopy] = useState<(ReturnType<typeof readCopy> & { name: string }) | null>(null), [plan] = useState(() => (S.legacy ? planMove() : null)), boss = can('restore');
+  const [run, setRun] = useState(''), [has, setHas] = useState(false), [bad, setBad] = useState<string[]>([]), [copy, setCopy] = useState<(ReturnType<typeof readCopy> & { name: string }) | null>(null), [plan] = useState(() => (S.legacy ? planMove() : null)), boss = can('restore'), inside = pricesInside().length;
   const job = async (name: string, f: (tick: (n: number, all: number) => void) => Promise<string[]>) => {
     setBad([]); setRun(name + '…');
     try { const b = await f((n, all) => setRun(name + ': ' + n + ' из ' + all)); setBad(b); toast(b.length ? name + ': ошибок ' + b.length + '. Повторите, уже сделанное не повторится' : name + ': готово', 8000); return !b.length; } catch (e: any) { setBad([e.code || e.message]); return false; } finally { setRun(''); }
@@ -124,6 +124,11 @@ export function Copies() {
         <p className="mt-2">Заявок: {Object.keys(plan.reqs).length}, оборудования: {Object.keys(plan.assets).length}, сотрудников: {Object.keys(S.staff).length}.</p>
         {plan.notes.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-medium">На что обратить внимание: {plan.notes.length}</summary><ul className="mt-1 pl-5">{plan.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></details>}
         <ol className="mt-3 mb-0 grid list-none gap-2 p-0"><li className="flex flex-wrap items-center gap-3"><button type="button" className={has ? undefined : btn.hot} disabled={!!run} onClick={save}><Download size={16} />1. Скачать копию</button>{has && <span className="text-ok">копия скачана</span>}</li><li><Confirm className={has ? btn.hot : undefined} disabled={!has || !!run} ask="Перевести данные в новый вид?" text="Прежние записи останутся в архиве, их можно вернуть." ok="Перевести данные" bad={false} onConfirm={() => { job('Перевод данных', moveAll); }}>2. Перевести данные</Confirm></li></ol>
+      </section>}
+      {boss && inside > 0 && <section className={panel}>
+        <h2>Перенос цен</h2>
+        <p className="mt-2 max-w-[75ch]">Цены {inside} единиц лежат внутри карточек, поэтому их можно прочитать в обход экрана. Перенос уберёт их в отдельный раздел базы, открытый только тем, кто видит закупки. На экранах ничего не изменится.</p>
+        <button type="button" className={cx(btn.hot, 'mt-3')} disabled={!!run} onClick={() => void job('Перенос цен', movePrices)}>Перенести цены</button>
       </section>}
       <section className={panel}>
         <h2>Резервная копия</h2>
