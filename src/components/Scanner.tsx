@@ -3,12 +3,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Camera, Flashlight, ImageUp } from 'lucide-react';
 import { btn, cx, fileBtn, note } from '../ui';
 
-type Read = (im: ImageData) => Promise<string>;
+type Read = (im: ImageData, serial?: boolean) => Promise<string[]>;
 let reader: Promise<Read> | null = null;
 /** The decoder is loaded when it is needed for the first time, from the same site. */
 const load = () => (reader ||= Promise.all([import('zxing-wasm/reader'), import('zxing-wasm/reader/zxing_reader.wasm?url')]).then(async ([z, w]) => {
   await z.prepareZXingModule({ overrides: { locateFile: () => w.default }, fireImmediately: true });
-  return async (im: ImageData) => (await z.readBarcodes(im, { formats: ['QRCode'], maxNumberOfSymbols: 1, tryHarder: true }))[0]?.text || '';
+  // A sticker of a manufacturer has several codes; the ones shops use (EAN, UPC) are never a serial number.
+  return async (im: ImageData, serial?: boolean) => (await z.readBarcodes(im, { formats: serial ? ['Code128', 'Code39Std', 'Code93', 'DataMatrix', 'QRCode'] : ['QRCode'], maxNumberOfSymbols: serial ? 8 : 1, tryHarder: true })).map((r) => r.text).filter(Boolean);
 }).catch((e) => { reader = null; throw e; }));
 
 /* ---------- sound: heard without looking at the screen ---------- */
@@ -25,11 +26,12 @@ export function signal(t: Tone) {
 const why = (e: any) => (!window.isSecureContext || !navigator.mediaDevices ? 'Камера работает только по защищённому адресу https://.' : e?.name === 'NotAllowedError' ? 'Нет доступа к камере. Разрешите его в настройках сайта в браузере и нажмите «Включить камеру».' : e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? 'Камера не найдена.' : e?.name === 'NotReadableError' ? 'Камера занята другим приложением. Закройте его и попробуйте снова.' : 'Камера не включилась. Попробуйте ещё раз или введите номер.');
 
 /** onCode gets the text of every new code; the same one is reported again only after it has left the picture for a moment. */
-export function Scanner({ onCode, children }: { onCode: (text: string) => void; children?: ReactNode }) {
+/** serial: reads the barcodes of the manufacturer, and the number is typed in elsewhere. */
+export function Scanner({ onCode, serial, children }: { onCode: (text: string) => void; serial?: boolean; children?: ReactNode }) {
   const video = useRef<HTMLVideoElement>(null), say = useRef(onCode), [state, setState] = useState<'wait' | 'on' | 'off'>('wait'), [err, setErr] = useState(''), [go, setGo] = useState(0), [lamp, setLamp] = useState<null | boolean>(null), [typed, setTyped] = useState('');
   const track = useRef<MediaStreamTrack | null>(null); say.current = onCode;
   useEffect(() => {
-    let dead = false, stream: MediaStream | null = null, timer = 0, last = '', lastAt = 0; const cv = document.createElement('canvas'), c = cv.getContext('2d', { willReadFrequently: true })!;
+    let dead = false, stream: MediaStream | null = null, timer = 0; const seen = new Map<string, number>(); const cv = document.createElement('canvas'), c = cv.getContext('2d', { willReadFrequently: true })!;
     const stop = () => { clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); stream = null; track.current = null; };
     const start = async () => {
       setState('wait'); setErr('');
@@ -42,8 +44,8 @@ export function Scanner({ onCode, children }: { onCode: (text: string) => void; 
           if (v.videoWidth) {
             // The middle of the picture is enough and keeps the phone cool.
             const side = Math.min(v.videoWidth, v.videoHeight), k = Math.min(side, 720); cv.width = cv.height = k; c.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, k, k);
-            const t = await read(c.getImageData(0, 0, k, k)).catch(() => ''), now = Date.now();
-            if (t && !dead) { if (t !== last || now - lastAt > 1800) { last = t; lastAt = now; say.current(t); } else lastAt = now; }
+            const L = await read(c.getImageData(0, 0, k, k), serial).catch(() => [] as string[]), now = Date.now();
+            for (const t of L) { if (dead) break; const was = seen.get(t) || 0; seen.set(t, now); if (now - was > 1800) say.current(t); }
           }
           timer = window.setTimeout(look, 110);
         };
@@ -51,14 +53,14 @@ export function Scanner({ onCode, children }: { onCode: (text: string) => void; 
       } catch (e: any) { stop(); if (!dead) { setState('off'); setErr(e?.message === 'decoder' ? 'Не загрузился модуль распознавания. Проверьте интернет и попробуйте снова.' : why(e)); } }
     };
     // A phone takes the camera away when the page is hidden.
-    const seen = () => { if (document.hidden) stop(); else if (!stream) start(); };
-    start(); document.addEventListener('visibilitychange', seen);
-    return () => { dead = true; stop(); document.removeEventListener('visibilitychange', seen); };
+    const back = () => { if (document.hidden) stop(); else if (!stream) start(); };
+    start(); document.addEventListener('visibilitychange', back);
+    return () => { dead = true; stop(); document.removeEventListener('visibilitychange', back); };
   }, [go]);
   const light = async () => { try { await track.current?.applyConstraints({ advanced: [{ torch: !lamp } as MediaTrackConstraintSet] }); setLamp(!lamp); } catch { setLamp(null); } };
   const photo = async (f: File) => {
     setErr('');
-    try { const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height)), cv = document.createElement('canvas'); cv.width = b.width * k; cv.height = b.height * k; const c = cv.getContext('2d')!; c.drawImage(b, 0, 0, cv.width, cv.height); const t = await (await load())(c.getImageData(0, 0, cv.width, cv.height)); if (t) say.current(t); else setErr('На снимке нет читаемого QR-кода. Снимите ближе и ровнее или введите номер.'); } catch { setErr('Не удалось прочитать снимок.'); }
+    try { const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height)), cv = document.createElement('canvas'); cv.width = b.width * k; cv.height = b.height * k; const c = cv.getContext('2d')!; c.drawImage(b, 0, 0, cv.width, cv.height); const L = await (await load())(c.getImageData(0, 0, cv.width, cv.height), serial); if (L.length) L.forEach((t) => say.current(t)); else setErr(serial ? 'На снимке нет читаемого штрихкода. Снимите ближе и ровнее или введите номер.' : 'На снимке нет читаемого QR-кода. Снимите ближе и ровнее или введите номер.'); } catch { setErr('Не удалось прочитать снимок.'); }
   };
   const enter = (e: FormEvent) => { e.preventDefault(); const t = typed.trim(); if (t) { setTyped(''); say.current(t); } };
   return (
@@ -71,9 +73,9 @@ export function Scanner({ onCode, children }: { onCode: (text: string) => void; 
       </div>
       {state === 'on' && err && <p className="text-wait" role="alert">{err}</p>}
       {children}
-      <form className="flex gap-2" onSubmit={enter}><input className="min-w-0 flex-1" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Номер с этикетки или S/N" aria-label="Ввести номер вручную" autoCapitalize="characters" autoComplete="off" spellCheck={false} /><button type="submit" className={cx(typed.trim() && btn.hot)} disabled={!typed.trim()}>Найти</button>
-        <label className={cx(fileBtn, 'px-3')} title="Прочитать код с фотографии"><ImageUp size={18} /><span className="sr-only">Прочитать код с фотографии</span><input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) photo(f); }} /></label></form>
-      <p className={note}>Наведите камеру на этикетку. Если она повреждена, введите номер вручную.</p>
+      <form className="flex gap-2" onSubmit={enter}>{!serial && <><input className="min-w-0 flex-1" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Номер с этикетки или S/N" aria-label="Ввести номер вручную" autoCapitalize="characters" autoComplete="off" spellCheck={false} /><button type="submit" className={cx(typed.trim() && btn.hot)} disabled={!typed.trim()}>Найти</button></>}
+        <label className={cx(fileBtn, !serial && 'px-3')} title="Прочитать код с фотографии"><ImageUp size={18} /><span className={cx(!serial && 'sr-only')}>Прочитать код с фотографии</span><input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) photo(f); }} /></label></form>
+      <p className={note}>{serial ? 'Наведите камеру на штрихкод S/N на наклейке производителя.' : 'Наведите камеру на этикетку. Если она повреждена, введите номер вручную.'}</p>
     </div>
   );
 }

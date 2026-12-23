@@ -53,13 +53,24 @@ export function kpTemplate(r: OldReq): Blob {
   return z.generate({ type: 'blob', mimeType: XLSXM });
 }
 
+/** Quoted cells may hold separators, quotes and line breaks. */
+export function csvGrid(t: string): string[][] {
+  const dl = [';', '\t', ','].sort((a, b) => t.split(b).length - t.split(a).length)[0], g: string[][] = [[]]; let c = '', q = false;
+  const cell = () => { g[g.length - 1].push(c.trim()); c = ''; };
+  for (let i = 0; i < t.length; i++) {
+    const x = t[i];
+    if (q) { if (x !== '"') c += x; else if (t[i + 1] === '"') { c += '"'; i++; } else q = false; }
+    else if (x === '"' && !c.trim()) { q = true; c = ''; }
+    else if (x === dl) cell(); else if (x === '\n') { cell(); g.push([]); } else if (x !== '\r') c += x;
+  }
+  cell(); return g;
+}
 /** Read a filled offer file (.xlsx, .docx, .csv) into a grid of text cells. */
 export async function kpGrid(f: File): Promise<string[][]> {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   if (ext === 'csv' || ext === 'txt') {
-    const t = await f.text();
-    const dl = [';', '\t', ','].sort((a, b) => t.split(b).length - t.split(a).length)[0];
-    return t.split(/\r?\n/).map((l) => l.split(dl).map((c) => c.replace(/^"|"$/g, '').trim()));
+    // Excel on Windows saves CSV in the old encoding.
+    const b = await f.arrayBuffer(), u = new TextDecoder().decode(b); return csvGrid(u.includes('\ufffd') ? new TextDecoder('windows-1251').decode(b) : u);
   }
   if (ext !== 'xlsx' && ext !== 'docx') throw new Error('нужен файл .xlsx, .docx или .csv' + (ext === 'xls' ? ' (сохраните его в Excel как .xlsx)' : ext === 'pdf' ? ' — PDF не читается, попросите КП по шаблону' : ''));
   const z = new PizZip(await f.arrayBuffer()), P = (t: string) => new DOMParser().parseFromString(t, 'application/xml');

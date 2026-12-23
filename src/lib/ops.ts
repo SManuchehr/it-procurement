@@ -258,14 +258,36 @@ export async function closeRepair(t: T, id: string, res: string) {
   t.put('repairs', id, { ...r, status: 'done', res: res.trim().slice(0, 500), done: today() }); t.note('Заявка на ремонт', r.inv + ': ' + res.trim());
 }
 /** Equipment that was bought before or outside a request: goes to the register at once. */
-export async function addAssets(t: T, v: Partial<Asset>, sns: string[]): Promise<string[]> {
-  need(v.type?.trim(), 'Укажите тип оборудования'); checkSn(sns);
-  const L = sns.length ? sns : [''], inv = await newInv(t, L.map(() => v.type!));
-  L.forEach((sn, i) => {
-    const a: Asset = { id: uid(), inv: inv[i], type: '', vendor: '', model: '', params: '', cond: 'Новый', ...v, sn, status: FREE, res: '', chk: false, holder: '', hmail: '', pos: '', dept: '', since: v.acc, hist: [{ d: v.acc || today(), a: 'Постановка на учёт', txt: 'Внесено вручную', by: t.me.name }] };
+export const addAssets = (t: T, v: Partial<Asset>, sns: string[]) => addUnits(t, (sns.length ? sns : ['']).map((sn) => ({ ...v, sn })));
+export async function addUnits(t: T, L: Partial<Asset>[], from = 'Внесено вручную'): Promise<string[]> {
+  for (const v of L) need(v.type?.trim(), 'Укажите тип оборудования');
+  checkSn(L.map((v) => v.sn || '')); const inv = await newInv(t, L.map((v) => v.type!));
+  L.forEach((v, i) => {
+    const a: Asset = { id: uid(), inv: inv[i], type: '', vendor: '', model: '', params: '', cond: 'Новый', sn: '', ...v, status: FREE, res: '', chk: false, holder: '', hmail: '', pos: '', dept: '', since: v.acc, hist: [{ d: v.acc || today(), a: 'Постановка на учёт', txt: from, by: t.me.name }] };
     a.name = aName(a); t.put('assets', a.id, a);
   });
   t.note('Постановка на учёт', inv.join(', ')); return inv;
+}
+/** Fields that are filled in for units already in the register, by phone or from a file. */
+export const FILL = { type: 'тип', vendor: 'производитель', model: 'модель', params: 'параметры', sn: 'S/N', cond: 'состояние', acc: 'дата учёта', war: 'гарантия', cost: 'стоимость', cur: 'валюта', loc: 'место' } as const;
+export type FillKey = keyof typeof FILL;
+export interface Filled { id: string; v: Partial<Record<FillKey, string>>; was: Partial<Record<FillKey, string>> }
+/** Up to 20 units at once. "was" is what the person saw: a card changed by someone else meanwhile is not overwritten. */
+export async function fillAssets(t: T, L: Filled[], from = 'Заполнение данных') {
+  const said: string[] = [];
+  for (const { id, v, was } of L) {
+    const a = await getAsset(t, id), K = Object.keys(v) as FillKey[]; need(K.length, a.inv + ': изменений нет'); need(a.status !== OFF, a.inv + ': оборудование списано');
+    if ('cost' in v || 'cur' in v) { need(roleCan(t.me.role, 'commerce'), 'Стоимость вам недоступна'); const p = await t.get('prices', id); if (p) Object.assign(a, { cost: p.cost, cur: p.cur }); }
+    for (const k of K) need(String(a[k] ?? '') === (was[k] ?? ''), a.inv + ': карточку только что изменили, проверьте ещё раз'); need(v.type === undefined || v.type.trim(), 'Укажите тип оборудования');
+    if (v.sn) checkSn([v.sn], id);
+    const over = K.filter((k) => was[k] && k !== 'loc').map((k) => FILL[k] + (k === 'cost' || k === 'cur' ? '' : ': ' + was[k] + ' → ' + v[k])), H: Move[] = [];
+    if (v.loc !== undefined) H.push({ d: today(), a: 'Смена места', txt: (was.loc || 'не указано') + ' → ' + v.loc, by: t.me.name });
+    if (over.length) H.push({ d: today(), a: 'Исправление данных', txt: over.join('; '), by: t.me.name });
+    Object.assign(a, v); if (H.length) a.hist = [...(a.hist || []), ...H]; a.name = aName(a);
+    t.put('assets', id, a); said.push(a.inv + ' (' + K.map((k) => FILL[k]).join(', ') + ')');
+  }
+  const N = L.map((x) => x.v.sn || '').filter((s) => !NO_SN.test(s)).map(norm); need(new Set(N).size === N.length, 'Один серийный номер указан дважды');
+  t.note(from, said.join('; '));
 }
 export async function editAsset(t: T, id: string, v: Partial<Asset>) {
   need(v.type?.trim(), 'Укажите тип оборудования'); if (v.sn) checkSn([v.sn], id);

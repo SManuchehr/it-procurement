@@ -14,17 +14,20 @@ import { movesOf, NAME, openMove } from './MoveDialog';
 import { openLabels } from './Labels';
 import { Scanner, signal } from './Scanner';
 import { Combo } from './Combo';
+import { Fill } from './Fill';
 import { go } from './nav';
 import { btn, cx, head, note, panel } from '../ui';
 
+let filling = false;
 export function Scan() {
-  const [miss, setMiss] = useState('');
+  const [fill, setFill] = useState(filling), [miss, setMiss] = useState('');
   if (!S.ready) return <Loading />;
   const code = (t: string) => { const a = findUnit(t); signal(a ? 'ok' : 'bad'); if (a) go('a-' + encodeURIComponent(a.inv)); else setMiss(t.trim().slice(0, 80)); };
   return (
     <>
-      <div className={head}><h1>Сканировать QR</h1>{can('all') && mayMark() && <a href="#inventar" className="inline-flex min-h-9 items-center gap-1.5"><ClipboardCheck size={16} />Инвентаризация</a>}</div>
-      <Scanner onCode={code}>{miss && <p className="rounded-lg bg-badbg px-4 py-2.5 wrap-anywhere" role="alert"><b className="font-medium">Не найдено: {miss}</b><span className="block text-xs">{scope() === 'all' ? 'Такого номера нет в реестре.' : 'Такого номера нет или у вас нет к нему доступа.'}</span></p>}</Scanner>
+      <div className={head}><h1>Сканировать QR</h1>{can('all') && !fill && mayMark() && <a href="#inventar" className="inline-flex min-h-9 items-center gap-1.5"><ClipboardCheck size={16} />Инвентаризация</a>}</div>
+      {can('stock') && <div className="mx-auto mb-4 flex w-full max-w-[520px] gap-2" role="group" aria-label="Режим">{[['Открыть карточку', false], ['Заполнить данные', true]].map(([t, on]) => <button key={String(t)} type="button" aria-pressed={fill === on} className={cx('flex-1 justify-center', fill === on && 'border-acc bg-sel text-accink')} onClick={() => { filling = !!on; setFill(!!on); setMiss(''); }}>{t}</button>)}</div>}
+      {fill && can('stock') ? <Fill /> : <Scanner onCode={code}>{miss && <p className="rounded-lg bg-badbg px-4 py-2.5 wrap-anywhere" role="alert"><b className="font-medium">Не найдено: {miss}</b><span className="block text-xs">{scope() === 'all' ? 'Такого номера нет в реестре.' : 'Такого номера нет или у вас нет к нему доступа.'}</span></p>}</Scanner>}
     </>
   );
 }

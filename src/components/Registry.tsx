@@ -1,6 +1,6 @@
 // Asset register: status filters with counters, search, CSV export; a row opens the card with movements.
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Plus, QrCode, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, FileSpreadsheet, Plus, QrCode, SlidersHorizontal, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { addAssets } from '../lib/ops';
 import { keptFor } from '../lib/logic';
@@ -11,6 +11,7 @@ import { choices, NONE, NOPICKS, picked, sorted, type By, type Picks, type Sort,
 import { addMonths, csvCell, days, daysTo, fd, match, today } from '../lib/util';
 import { BAD, COND, FIX, FREE, OFF, OUT, RES, USE, type Asset } from '../lib/model';
 import { AssetTag, Chips, Drawer, Find, Inv, Loading, Smp, Star, StarNote, typed, warSoon } from './bits';
+import { SheetForm } from './SheetForm';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { openMove } from './MoveDialog';
@@ -64,7 +65,7 @@ function AddForm({ onClose }: { onClose: () => void }) {
 
 export function Registry() {
   const [v, setV] = useState(saved);
-  const upd = (x: typeof v) => { saved = x; setV(x); }, [add, setAdd] = useState(false), [more, setMore] = useState(false), ed = can('stock');
+  const upd = (x: typeof v) => { saved = x; setV(x); }, [add, setAdd] = useState(false), [sheet, setSheet] = useState(false), [more, setMore] = useState(false), ed = can('stock');
   const A = Object.values(S.assets), found = A.filter((a) => match(v.q, a.inv, a.name, a.type, a.vendor, a.model, a.params, a.sn, a.holder, a.dept, a.loc, a.status));
   // Every counter shows what a click on it would leave.
   const left = found.filter((a) => picked(a, v.p)), rows = sorted(left.filter((a) => fits(a, v.f)), v.s), inTab = found.filter((a) => fits(a, v.f)), some = Object.values(v.p).filter(Boolean).length;
@@ -77,10 +78,12 @@ export function Registry() {
           {A.length > 0 && <><Find value={v.q} onChange={(q) => upd({ ...v, q })} hint="Номер, модель, S/N, сотрудник" label="Поиск по реестру" />
           <button type="button" title="Этикетки с QR для показанных строк" disabled={!rows.length} onClick={() => openLabels(rows.map((a) => a.inv))}><QrCode size={16} />Этикетки</button>
           {can('export') && <button type="button" title="Выгрузить показанные строки" disabled={!rows.length} onClick={() => exportCsv(rows)}><Download size={16} />Excel (CSV)</button>}</>}
+          {ed && <button type="button" title="Заполнить реестр из файла Excel" onClick={() => setSheet(true)}><FileSpreadsheet size={16} />Загрузить из Excel</button>}
           {ed && <button type="button" className={btn.hot} onClick={() => setAdd(true)}><Plus size={18} />Добавить оборудование</button>}
         </div>}
       </div>
       {add && <Drawer title="Добавить оборудование" onClose={() => setAdd(false)}><AddForm onClose={() => { typed.on = false; setAdd(false); }} /></Drawer>}
+      {sheet && <Drawer mid title="Загрузить из Excel" onClose={() => setSheet(false)}><SheetForm shown={rows} onClose={() => { typed.on = false; setSheet(false); }} /></Drawer>}
       {!S.ready ? <Loading /> : !A.length ? <div className={tblBox}><p className={empty}>В реестре пока пусто. Добавьте технику, которая уже есть в компании. Новая появится здесь после приёмки по заявке.</p></div> : (
         <>
           <div className="mb-3">
