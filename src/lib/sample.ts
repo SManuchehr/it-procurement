@@ -1,39 +1,33 @@
-// Training example: four requests at different stages. Marked sample, kept out of reports.
-import { S, emit, put } from './store';
-import { d, finish, nextNo, prefill, total } from './logic';
+// Training example for work without an account: stock, budget, offers and four requests at different points of the way.
+import { S, runNow as run } from './store';
+import * as ops from './ops';
+import * as buy from './buy';
+import { grades0 } from './grades';
 import { addDays, today, uid } from './util';
-import { SPEC, ST, type Req, type StageData } from './model';
+import type { Purchase } from './model';
 
-export function loadSample() {
-  const y = new Date().getFullYear(), t = today(), base = nextNo();
-  const people = [
-    { emp: 'Каримова Нигора', pos: 'Бухгалтер', dept: 'Бухгалтерия', head: 'Рахимов Ш.', kind: 'Новый сотрудник', need: ['Ноутбук', 'Монитор', 'Клавиатура и мышь'], why: 'Выход нового сотрудника по штатному расписанию', to: 2 },
-    { emp: 'Юсупов Тимур', pos: 'Менеджер по продажам', dept: 'Отдел продаж', head: 'Алиев Б.', kind: 'Замена устаревшего', need: ['Ноутбук', 'Гарнитура'], why: 'Текущему ноутбуку 6 лет, не тянет CRM и видеозвонки', to: 4 },
-    { emp: 'Ахмедов Рустам', pos: 'Системный инженер', dept: 'IT-отдел', head: 'Назаров Д.', kind: 'Новый сотрудник', need: ['Ноутбук', 'Монитор', 'Док-станция'], why: 'Расширение штата дежурной смены ЦОД', to: 9 },
-    { emp: 'Ли Анна', pos: 'Финансовый аналитик', dept: 'Финансовый отдел', head: 'Ким В.', kind: 'Расширение функций', need: ['Ноутбук', 'Монитор'], why: 'Работа с большими моделями в Excel и BI', to: 11, back: 700 },
-  ];
-  const sups = ['ООО «ТехноМаркет»', 'ООО «Компьютер Сервис»', 'ООО «Офис Системс»'];
-  let sn = 48120;
-  people.forEach((p, i) => {
-    const start = addDays(t, -(p.back || 4 + i * 9));
-    const r: Req = { id: uid(), no: base + i, year: y, created: start, stage: 1, status: 'В работе', d: {}, done: {}, log: [], sample: true };
-    S.reqs[r.id] = r;
-    r.d[1] = Object.assign(prefill(r, 1), { date: start, due: addDays(start, p.back ? 20 : 21), dept: p.dept, head: p.head, emp: p.emp, pos: p.pos, kind: p.kind, need: p.need, why: p.why });
-    for (let n = 1; n < p.to; n++) {
-      const x: StageData = n === 1 ? r.d[1] : prefill(r, n);
-      const dt = addDays(start, Math.round(n * (p.back ? 1.5 : 1.2))); x.date = dt;
-      if (n === 2) Object.assign(x, { mgD: 'Согласовано', fn: 'Турсунов А.', fnD: 'Согласовано', budget: 'Офисная техника, ' + y });
-      if (n === 3) for (const i of x.items) i.price = String(SPEC[i.name][1]);
-      if (n === 4) { const tot = total(d(r, 3).items); x.offers = sups.map((s, k) => ({ sup: s, sum: String(Math.round(tot * [1, 0.96, 1.05][k])), days: String([7, 12, 5][k]), war: String([12, 24, 12][k]), note: ['', 'Склад в городе', 'Без НДС'][k] })); x.pick = sups[1]; x.reason = 'Минимальная цена и гарантия 24 месяца'; }
-      if (n === 5) { x.dec = 'Согласовано'; x.boss = x.boss || 'Директор'; }
-      if (n === 6) { x.dno = 'П-' + (140 + i) + '/' + y; x.ddate = dt; }
-      if (n === 7) { x.waybill = 'УПД № ' + (3300 + i * 7); x.accOk = true; x.units = x.units.map((u: StageData) => Object.assign(u, { sn: 'SN' + sn++ + 'K' })); }
-      if (n === 9) { x.host = 'WS-' + p.emp.split(' ')[0].toUpperCase().slice(0, 6); x.login = p.emp.split(' ')[0].toLowerCase(); x.chk = (ST[8].f[2][3] as string[]).slice(0, 8); }
-      if (n === 10) x.ok = true;
-      for (const a of finish(r, n, x)) S.assets[a.id] = a;
-    }
-  });
-  for (const r of Object.values(S.reqs)) if (r.sample) put('requests', r.id, r);
-  for (const a of Object.values(S.assets)) if (a.sample) put('assets', a.id, a);
-  emit();
+export async function loadSample() {
+  const t0 = today(), y = new Date().getFullYear(), C = S.org.cur;
+  if (!S.grades.length) await run(async (t) => { t.put('settings', 'grades', { list: grades0() }); });
+  for (const [name, pos, dept] of [['Каримова Нигора', 'Бухгалтер', 'Бухгалтерия'], ['Юсупов Тимур', 'Менеджер по продажам', 'Отдел продаж'], ['Ахмедов Рустам', 'Системный инженер', 'IT-отдел'], ['Ли Анна', 'Финансовый аналитик', 'Финансовый отдел'], ['Рахимов Далер', 'Менеджер по продажам', 'Отдел продаж'], ['Саидова Мадина', 'Экономист', 'Финансовый отдел']]) await run((t) => ops.savePerson(t, uid(), { name, pos, dept, mail: name === 'Ахмедов Рустам' ? 'sotrudnik@primer.tj' : '' }));
+  const nb = { type: 'Ноутбук', vendor: 'HP', model: 'ProBook 450', params: 'Core i5/16GB/512GB/15.6″', cost: '9200', cur: C, acc: addDays(t0, -40), war: addDays(t0, 325), loc: 'Склад IT' };
+  await run((t) => ops.addAssets(t, nb, ['5CD4401A', '5CD4402B', '5CD4403C']));
+  await run((t) => ops.addAssets(t, { ...nb, type: 'Монитор', vendor: 'Dell', model: 'P2425H', params: '24″ FHD IPS', cost: '2100' }, ['CN0P24A1']));
+  for (const [name, cats, pay, days] of [['ТехноМаркет', ['Ноутбук', 'Монитор'], '100% после поставки', 7], ['Компьютер Сервис', ['Ноутбук'], '50% предоплата', 12], ['Офис Системс', ['Монитор', 'Гарнитура'], '100% предоплата', 5]] as [string, string[], string, number][]) await run((t) => buy.saveSupplier(t, { id: uid(), name, cats, pay, days, war: 12 }));
+  const b = await run((t) => buy.createBudget(t, { name: 'IT-оборудование', year: y, cur: C, item: 'Основные средства', dept: 'IT-отдел', approved: y + '-01-15', status: 'Утверждён', total: 12000000, cats: {} }));
+  const mk = async (emp: string, pos: string, dept: string, need: string[], days: number, grade?: string) => {
+    const r = await run((t) => ops.createReq(t, { emp, pos, dept, dir: '', head: 'Алиев Б.', empMail: emp === 'Ахмедов Рустам' ? 'sotrudnik@primer.tj' : '', kind: 'Новый сотрудник', due: addDays(t0, days), why: 'Выход нового сотрудника по штатному расписанию', extra: '', need }));
+    if (grade) await run((t) => ops.acceptReq(t, r.id, { grade, lines: ops.linesFor(need, grade) })); return S.reqs[r.id];
+  };
+  const pick = (id: string) => run((t) => ops.reserve(t, id, S.reqs[id].lines.filter((l) => l.st === 'Проверка').flatMap((l) => { const a = Object.values(S.assets).find((z) => z.type === l.type && z.status === 'Свободно'); return a ? [{ line: l.id, asset: a.id }] : []; })));
+  const buyIt = async (id: string, price: number) => {
+    const p = await run((t) => buy.createPurchase(t, id, S.reqs[id].lines.filter((l) => l.st === 'Проверка').map((l) => l.id)));
+    const of = (sup: string, k: number, days: number, war: number, pay: string) => ({ sup, sum: 0, cur: C, days, war, pay, avail: 'в наличии', items: p.lines.map((l: Purchase['lines'][0]) => ({ line: l.id, model: l.spec, price: Math.round(price * k) })) });
+    await run((t) => buy.saveOffers(t, p.id, { offers: [of('ТехноМаркет', 1, 7, 12, '100% после поставки'), of('Компьютер Сервис', 0.96, 12, 24, '50% предоплата'), of('Офис Системс', 1.05, 5, 12, '100% предоплата')], rec: 1, recWhy: '', overWhy: '' })); await run((t) => buy.submit(t, p.id)); return p.id;
+  };
+  await mk('Каримова Нигора', 'Бухгалтер', 'Бухгалтерия', ['Ноутбук', 'Монитор'], 14);
+  const r2 = await mk('Юсупов Тимур', 'Менеджер по продажам', 'Отдел продаж', ['Ноутбук', 'Гарнитура'], 10, 'G2'); await pick(r2.id); await buyIt(r2.id, 640);
+  const r3 = await mk('Ахмедов Рустам', 'Системный инженер', 'IT-отдел', ['Ноутбук'], 5, 'G2'); await pick(r3.id);
+  const r4 = await mk('Ли Анна', 'Финансовый аналитик', 'Финансовый отдел', ['Монитор'], 12, 'G3'); const p4 = await buyIt(r4.id, 3900);
+  await run((t) => buy.approve(t, p4, { pick: 1, budget: b.id, cat: '', why: '' })); await run((t) => buy.order(t, p4, { dtype: 'Договор', dno: 'П-141/' + y, ddate: t0, eta: addDays(t0, 9), pay: '50% предоплата' }));
 }

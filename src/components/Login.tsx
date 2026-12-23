@@ -28,7 +28,7 @@ export function Login() {
   if (g.phase === 'denied') return (
     <Box>
       <p>Вы вошли как <b>{g.email}</b>, но доступа к системе нет.</p>
-      <p className={note}>{g.pd ? 'База отклонила запрос: правила Firestore для приложения не опубликованы или в них ошибка (Firebase Console → Firestore Database → Rules).' : 'Попросите администратора добавить эту почту в «Настройки → Доступ к системе».'}</p>
+      <p className={note}>{g.pd ? 'База отклонила запрос: правила Firestore для приложения не опубликованы или в них ошибка (Firebase Console → Firestore Database → Rules).' : 'Попросите администратора добавить эту почту в «Настройки → Доступ».'}</p>
       <p className="mt-2 mb-0 text-2xs text-mute">Проверка: {g.diag}</p>
       <button type="button" onClick={logout}>Выйти</button>
     </Box>

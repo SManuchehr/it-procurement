@@ -1,28 +1,223 @@
-// Правила Firestore для «IT-оборудование: закупка и выдача» (отдельный проект Firebase).
-// Firebase Console → Firestore Database → Rules: замените весь текст этим файлом и нажмите Publish.
+// Правила Firestore для «IT-оборудование: закупка и выдача» (проект Firebase navtech-it-assets).
+// Это серверная защита: её нельзя обойти прямым запросом мимо приложения. Проверяется тестами tests/rules.test.ts.
+// Публикация: Firebase Console → Firestore Database → Rules → заменить весь текст → Publish.
 // Первый администратор создаётся вручную: коллекция roles, документ с ID = почта строчными буквами, поле role = admin.
+//
+// Роли: admin суперадминистратор, sysadmin администратор, head руководитель подразделения, editor NavTech Service,
+// it IT-специалист, store кладовщик, fin финансы, buyer менеджер закупок, emp сотрудник, viewer аудитор, hr кадры.
+// Права роли можно изменить в приложении: запись rights/{роль} со списком acts заменяет встроенные списки ниже.
+// Свои роли существуют только как такие записи. Права admin не берутся из базы, поэтому потерять их нельзя.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signed() { return request.auth != null && request.auth.token.email_verified == true; }
     function email() { return request.auth.token.email.lower(); }
-    function rolePath() { return /databases/$(database)/documents/roles/$(email()); }
-    function role() { return exists(rolePath()) ? get(rolePath()).data.role : ''; }
-    function admin() { return signed() && role() == 'admin'; }
-    function editor() { return signed() && role() in ['admin', 'editor']; }
-    function reader() { return signed() && role() in ['admin', 'editor', 'viewer']; }
+    function me() { return get(/databases/$(database)/documents/roles/$(email())).data; }
+    function hasRole(L) { return signed() && me().role in L; }
+
+    // Право a: по записи роли, а если её нет, по встроенному списку L.
+    function boss() { return hasRole(['admin']); }
+    function custom() { return exists(/databases/$(database)/documents/rights/$(me().role)); }
+    function acts() { return get(/databases/$(database)/documents/rights/$(me().role)).data.acts; }
+    function may(a, L) { return signed() && (me().role == 'admin' || (custom() ? a in acts() : me().role in L)); }
+
+    function staff() { return may('all', ['sysadmin', 'editor', 'it', 'store', 'fin', 'buyer', 'viewer', 'hr']); }
+    function process() { return may('req.process', ['sysadmin', 'editor']); }
+    function creates() { return may('req.create', ['sysadmin', 'editor', 'head']); }
+    // HR: только заявка, созданная из данных о новом сотруднике.
+    function hiring() { return may('hire', ['sysadmin', 'hr']); }
+    function removes() { return may('req.delete', ['sysadmin']); }
+    function reserving() { return may('reserve', ['sysadmin', 'editor']); }
+    function stock() { return may('stock', ['sysadmin', 'editor', 'store']); }
+    function issuing() { return may('issue', ['sysadmin', 'editor', 'store']); }
+    function hands() { return may('prep', ['sysadmin', 'editor', 'it']) || may('repair', ['sysadmin', 'editor', 'store', 'it']); }
+    function buying() { return may('buy', ['sysadmin', 'editor', 'buyer']); }
+    function commerce() { return may('commerce', ['sysadmin', 'editor', 'buyer', 'store', 'fin', 'viewer']); }
+    function finance() { return may('approve', ['fin']); }
+    function budgeter() { return may('budget', ['fin']); }
+    function people() { return may('staff', ['sysadmin', 'editor', 'hr']); }
+    function access() { return may('access', ['sysadmin']); }
+    function setup() { return may('settings', ['sysadmin']); }
+    function anyRole() { return signed() && (me().role in ['admin', 'sysadmin', 'head', 'editor', 'it', 'store', 'fin', 'buyer', 'emp', 'viewer', 'hr'] || custom()); }
+    // Меняет хоть что-то, а не только смотрит.
+    function writer() { return signed() && (me().role == 'admin' || (custom()
+      ? acts().hasAny(['req.create', 'hire', 'req.process', 'exc', 'req.delete', 'reserve', 'prep', 'issue', 'stock', 'repair', 'buy', 'suppliers', 'approve', 'budget', 'staff', 'grades', 'dicts', 'settings', 'access'])
+      : me().role in ['sysadmin', 'head', 'editor', 'it', 'store', 'fin', 'buyer', 'hr'])); }
+    function inDept(d) { return may('dept', ['head']) && me().get('dept', '') != '' && d == me().dept; }
+    function myDept() { return inDept(resource.data.dept); }
+    // Сотрудник: только записи на свою почту.
+    function own(mail) { return anyRole() && mail == email(); }
+    // Роль, которая сама раздаёт доступ: её назначает и снимает только суперадминистратор.
+    function strong(r) { return r == 'admin' || (exists(/databases/$(database)/documents/rights/$(r)) ? 'access' in get(/databases/$(database)/documents/rights/$(r)).data.acts : r == 'sysadmin'); }
+
+    function N() { return request.resource.data; }
+    function O() { return resource.data; }
+    function mine() { return N().by == email(); }
+    // Каждая запись несёт номер версии: устаревшая копия не затрёт чужие изменения.
+    function next() { return N().rev == O().get('rev', 0) + 1; }
+    function keeps(k) { return N().get(k, null) == O().get(k, null); }
+    // Складская операция всегда сопровождается новой записью журнала.
+    function journaled() {
+      return !exists(/databases/$(database)/documents/journal/$(N().op))
+        && existsAfter(/databases/$(database)/documents/journal/$(N().op));
+    }
 
     match /roles/{id} {
-      allow read: if signed() && (id == email() || admin());
-      allow write: if admin();
+      allow read: if signed() && (id == email() || access());
+      allow create: if id != email() && (boss() || (access() && !strong(N().role)));
+      allow update: if id != email() && (boss() || (access() && !strong(N().role) && !strong(O().role)));
+      allow delete: if id != email() && (boss() || (access() && !strong(O().role)));
     }
-    match /requests/{id} { allow read: if reader(); allow write: if editor(); }
-    match /assets/{id}   { allow read: if reader(); allow write: if editor(); }
-    match /staff/{id}    { allow read: if reader(); allow write: if editor(); }
+    // Роли и права меняет только суперадминистратор; восстановление базы никому другому не передаётся.
+    match /rights/{id} {
+      allow read: if anyRole();
+      allow create, update: if boss() && mine() && id != 'admin' && N().name is string && N().name != '' && N().acts is list && !('restore' in N().acts);
+      allow delete: if boss() && id != 'admin';
+    }
+
+    match /requests/{id} {
+      allow read: if staff() || myDept() || own(O().empMail);
+      allow create: if mine() && (boss() || (N().rev == 1 && N().v == 2 && N().creator == email() && N().get('exc', '') == ''
+        && N().status == 'На проверке' && (creates() || (hiring() && N().get('src', '') == 'hr')) && (staff() || inDept(N().dept))));
+      allow update: if mine() && next() && (!('creator' in O()) || keeps('creator'))
+        // Исключение из грейда подтверждает только тот, у кого есть это право.
+        && (N().get('exc', '') != 'ok' || O().get('exc', '') == 'ok' || may('exc', ['sysadmin'])) && (
+        boss()
+        || (process() && 'status' in O())
+        || (O().status in ['В работе', 'В эксплуатации'] && keeps('dept') && keeps('empMail')
+            && ((keeps('status') && (hands() || buying() || finance() || reserving() || may('exc', ['sysadmin'])))
+              || ((keeps('status') || N().status in ['В эксплуатации', 'Закрыта']) && (stock() || issuing()))))
+        || ((creates() || (hiring() && O().get('src', '') == 'hr' && keeps('src'))) && O().status in ['На проверке', 'На доработке'] && N().status in ['На проверке', 'Отозвана']
+            && (staff() ? O().creator == email() : (inDept(O().dept) && N().dept == O().dept))));
+      allow delete: if removes();
+    }
+
+    match /assets/{id} {
+      allow read: if staff() || myDept() || own(O().hmail);
+      allow create: if mine() && journaled() && (boss() || (stock() && N().rev == 1 && N().status in ['Свободно', 'Зарезервировано']));
+      allow update: if mine() && next() && journaled() && (hasRole(['admin']) || 'status' in O())
+        // Одна единица — одна заявка: занятую нельзя перехватить, свободную можно взять только исправной и проверенной.
+        && (O().get('res', '') == '' || N().res in ['', O().res])
+        && (N().res == '' || O().get('res', '') == N().res || !('status' in O())
+            || (O().status == 'Свободно' && O().get('chk', false) != true && N().status == 'Зарезервировано'))
+        && (O().get('status', '') != 'Списано' || keeps('status') || boss())
+        && (stock() || issuing()
+          || (reserving() && keeps('holder') && O().status in ['Свободно', 'Зарезервировано'] && N().status in ['Свободно', 'Зарезервировано'])
+          || (hands() && keeps('res') && keeps('holder') && N().status in ['Свободно', 'Неисправно', 'В ремонте', 'В эксплуатации', 'Выдано', 'Зарезервировано']
+            && (keeps('status') || O().status in ['Свободно', 'Неисправно', 'В ремонте'])));
+      allow delete: if removes() && O().get('status', 'Свободно') == 'Свободно';
+    }
+
+    match /staff/{id} {
+      allow read: if staff() || myDept();
+      allow create: if (people() || hiring()) && mine();
+      allow update: if (people() || hiring()) && mine() && next();
+      allow delete: if people();
+    }
+
     match /settings/{id} {
-      allow read: if reader();
-      allow write: if admin() || (id == 'dicts' && editor());
+      allow read: if anyRole();
+      allow write: if boss() || (id != 'state' && setup())
+        || (id == 'dicts' && may('dicts', ['sysadmin', 'editor', 'buyer', 'store', 'hr'])) || (id == 'grades' && may('grades', ['sysadmin', 'editor']));
     }
-    match /settings/org/templates/{id} { allow read: if reader(); allow write: if admin(); }
+    match /settings/org/templates/{id} { allow read: if anyRole(); allow write: if setup(); }
+
+    match /suppliers/{id} { allow read: if commerce(); allow create, update: if may('suppliers', ['sysadmin', 'editor', 'buyer']) && mine(); allow delete: if removes(); }
+    match /rates/{id} { allow read: if commerce(); allow create: if (buying() || finance()) && mine() && N().rate > 0; }
+    match /files/{id} {
+      // Предложения прикладывает закупка, фото при приёмке — склад.
+      allow read: if commerce(); allow create: if (buying() || stock()) && mine();
+      match /parts/{n} { allow read: if commerce(); allow create: if buying() || stock(); }
+    }
+    match /docs/{id} { allow read: if commerce(); allow create: if (staff() || may('dept', ['head'])) && writer() && mine(); }
+
+    match /counters/{id} {
+      allow read: if anyRole();
+      allow create: if boss() || (writer() && N().n > 0 && N().n <= 5000);
+      allow update: if writer() && N().n > O().n && N().n <= O().n + 200;
+    }
+
+    // Журналы только пополняются: исправить или удалить запись нельзя никому.
+    match /journal/{id} {
+      allow read: if may('journal', ['sysadmin', 'editor', 'fin', 'viewer']);
+      allow create: if (writer() && mine() && N().ts == request.time) || (boss() && N().restored == true);
+    }
+    match /archive/{id} { allow read: if access(); allow create: if boss(); }
+
+    match /ledger/{id} {
+      allow read: if commerce();
+      allow create: if (commerce() && mine() && N().ts == request.time
+          && getAfter(/databases/$(database)/documents/budgets/$(N().budget)).data.last == id)
+        || (hasRole(['admin']) && N().restored == true);
+    }
+
+    match /budgets/{id} {
+      // o — операция в ledger, w и n — закупка до и после. Они передаются дальше: у правил предел 1000 вычислений на запрос.
+      function op() { return getAfter(/databases/$(database)/documents/ledger/$(N().last)).data; }
+      function newOp(o) { return o.budget == id && !exists(/databases/$(database)/documents/ledger/$(N().last)); }
+      function was(o) { return get(/databases/$(database)/documents/purchases/$(o.pur)).data; }
+      function now(o) { return getAfter(/databases/$(database)/documents/purchases/$(o.pur)).data; }
+      function sums(o) { return N().total == O().total + o.dTotal && N().reserved == O().reserved + o.dRes && N().spent == O().spent + o.dSpent; }
+      // Категории: меняется только категория операции, и ровно на сумму операции.
+      function cat(o, k, a, b) {
+        return k in a && b.diff(a).affectedKeys().hasOnly([k])
+          && b[k].lim == a[k].lim && b[k].reserved == a[k].reserved + o.dRes && b[k].spent == a[k].spent + o.dSpent;
+      }
+      // Операция по закупке не трогает план и карточку бюджета.
+      function moneyOnly(o) { return o.dTotal == 0 && N().diff(O()).affectedKeys().hasOnly(['reserved', 'spent', 'cats', 'last', 'by', 'at', 'rev'])
+        && (O().cats.size() == 0 ? N().cats == O().cats : cat(o, o.get('cat', ''), O().cats, N().cats)); }
+
+      // Остаток может уйти в минус: закупку утверждают и сверх бюджета, перерасход остаётся виден.
+      function take(o, w, n) { return o.dTotal == 0 && o.dSpent == 0 && o.dRes > 0
+        && w.status == 'approval' && n.status == 'approved' && n.budget == id && n.sumB == o.dRes && n.get('cat', '') == o.get('cat', '') && finance(); }
+      function reserve(o) { return O().status != 'Закрыт' && moneyOnly(o) && take(o, was(o), now(o)); }
+      // Бюджета на год ещё нет: запись с нулевым планом появляется вместе с первой закупкой.
+      function first(o) { return N().total == 0 && N().spent == 0 && N().reserved == o.dRes && N().cats.size() == 0 && N().status == 'Проект' && N().rev == 1 && take(o, was(o), now(o)); }
+      function spend(o, w, n) { return moneyOnly(o) && w.status == 'ordered' && n.status == 'received' && w.budget == id && w.get('cat', '') == o.get('cat', '')
+        && o.dRes == -w.sumB && o.dSpent == n.fact && n.fact >= 0 && n.fact <= w.sumB && stock(); }
+      function release(o, w, n) { return o.dSpent == 0 && moneyOnly(o)
+        && w.status in ['approved', 'ordered'] && n.status in ['approval', 'draft', 'cancelled'] && w.budget == id && w.get('cat', '') == o.get('cat', '')
+        && o.dRes == -w.sumB && (buying() || finance()); }
+      // Пересмотр: в истории остаются прежняя сумма и причина.
+      function manage(o) { return o.dRes == 0 && o.dSpent == 0 && N().total >= 0 && keeps('cur') && keeps('year')
+        && (o.dTotal == 0 || (o.was == O().total && o.txt != '')) && budgeter(); }
+      function change(o) { return newOp(o) && sums(o) && (o.kind == 'reserve' ? reserve(o) : o.kind == 'spend' ? spend(o, was(o), now(o))
+        : o.kind == 'release' ? release(o, was(o), now(o)) : (o.kind in ['fund', 'move', 'edit'] && manage(o))); }
+      function open(o) { return newOp(o) && (o.kind == 'reserve' ? first(o)
+        : (o.kind == 'open' && N().spent == 0 && N().reserved == 0 && N().total >= 0 && o.dTotal == N().total && budgeter())); }
+
+      allow read: if commerce();
+      allow create: if mine() && (open(op()) || (boss() && N().restored == true));
+      allow update: if mine() && next() && change(op());
+    }
+
+    match /purchases/{id} {
+      function only(L) { return N().diff(O()).affectedKeys().hasOnly(L); }
+      // Движение денег по этой закупке в той же транзакции: b — бюджет после неё.
+      function bud(b) { return getAfter(/databases/$(database)/documents/budgets/$(b)).data; }
+      function money(b, kind) { return moved(getAfter(/databases/$(database)/documents/ledger/$(b.last)).data, kind); }
+      function moved(o, kind) { return o.pur == id && o.kind == kind; }
+      function noMoney() { return N().budget == '' && N().sumB == 0; }
+
+      function draft(z) { return z in ['draft', 'approval', 'cancelled'] && noMoney()
+        && keeps('req') && (z != 'approval' || N().offers.size() > 0) && buying(); }
+      function approve(o, b, exact) { return only(['status', 'by', 'at', 'rev', 'log', 'pick', 'sum', 'cur', 'rate', 'rateOn', 'sumB', 'budget', 'cat', 'decided'])
+        && N().sumB is int && N().rate > 0 && N().sum == o.sum && N().cur == o.cur
+        && exact - N().sumB < 1 && N().sumB - exact < 1 && (N().rate == 1) == (N().cur == b.cur)
+        && money(b, 'reserve') && finance(); }
+      // Отказ финансов или отзыв закупкой.
+      function refuse(z) { return z in ['draft', 'rejected'] && only(['status', 'by', 'at', 'rev', 'log']) && noMoney() && (finance() || (z == 'draft' && buying())); }
+      function order(L) { return only(L) && buying(); }
+      function receive() { return only(['status', 'by', 'at', 'rev', 'log', 'recv', 'fact']) && money(bud(O().budget), 'spend') && stock(); }
+      function revise(z) { return z in ['approval', 'draft', 'cancelled'] && keeps('req') && noMoney() && money(bud(O().budget), 'release') && (buying() || finance()); }
+      function step(s, z) { return s == 'draft' ? draft(z)
+        : s == 'approval' ? (z == 'approved' ? approve(N().offers[N().pick], bud(N().budget), N().sum * N().rate * 100) : refuse(z))
+        : s == 'approved' ? (z == 'ordered' ? order(['status', 'by', 'at', 'rev', 'log', 'order']) : revise(z))
+        : s == 'ordered' ? (z == 'ordered' ? order(['order', 'by', 'at', 'rev', 'log']) : z == 'received' ? receive() : revise(z)) : false; }
+
+      allow read: if commerce();
+      allow create: if mine() && ((N().status == 'draft' && N().rev == 1 && noMoney() && buying()) || (boss() && N().restored == true));
+      allow update: if mine() && next() && step(O().status, N().status);
+    }
   }
 }

@@ -1,8 +1,8 @@
 // Supplier offers (КП): Excel template, reading filled files, scoring and recommendation.
 import PizZip from 'pizzip';
 import { d, org, rno, total } from './logic';
-import { daysTo, esc, fd, money, norm } from './util';
-import type { Req, StageData } from './model';
+import { daysTo, esc, fd, isoDate as kpDate, money, norm } from './util';
+import type { OldReq, StageData } from './model';
 
 export const XLSXM = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const cur = () => (org().cur ? ' ' + esc(org().cur) : '');
@@ -13,21 +13,11 @@ export function kpNum(v: unknown): number {
   const n = parseFloat(t);
   return isNaN(n) ? 0 : n;
 }
-/** Date in any common form (ISO, Excel serial, dd.mm.yyyy) to ISO. */
-export function kpDate(v: unknown): string {
-  const t = String(v || '').trim();
-  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return t.slice(0, 10);
-  if (/^\d{5}(\.\d+)?$/.test(t)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(+t) * 864e5).toISOString().slice(0, 10);
-  m = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
-  if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
-  return '';
-}
 export interface KpItem { n: string; m: string; q: number; p: number }
 export const kpItems = (o: StageData): KpItem[] => { try { return JSON.parse(o.it || '[]'); } catch { return []; } };
 
 type Cell = { v?: string | number; s?: number; n?: 1; f?: string };
-export function kpTemplate(r: Req): Blob {
+export function kpTemplate(r: OldReq): Blob {
   const tz: StageData[] = d(r, 3).items || [], o = org(), rows: Cell[][] = [];
   const T = (v: unknown, s?: number): Cell => ({ v: (v ?? '') as string, s }), N = (v: unknown, s?: number): Cell => ({ v: Number(v) || 0, s, n: 1 }), F = (f: string, s?: number): Cell => ({ f, s });
   rows.push([T('Коммерческое предложение', 1)]);
@@ -137,7 +127,7 @@ export interface Scored { sup: string; file?: string; sum: number; days: number;
 export interface Analysis { L: Scored[]; best: Scored | null; text: string }
 
 /** Score offers: price 60, delivery 20, warranty 20; expired or incomplete offers are flagged. */
-export function kpAnalyze(r: Req, offers?: StageData[]): Analysis {
+export function kpAnalyze(r: OldReq, offers?: StageData[]): Analysis {
   const tz: StageData[] = d(r, 3).items || [], est = total(tz), need = tz.reduce((s, i) => s + (Number(i.qty) || 1), 0);
   const L: Scored[] = (offers || []).filter((o) => o.sup && kpNum(o.sum) > 0).map((o) => {
     const sum = kpNum(o.sum), days = kpNum(o.days), war = kpNum(o.war), its = kpItems(o), vd = kpDate(o.valid), flags: string[] = [];
@@ -171,7 +161,7 @@ export function kpAnalyze(r: Req, offers?: StageData[]): Analysis {
 }
 
 /** Per-position unit prices across offers (HTML table, used on screen and in the document). */
-export function kpPosTable(r: Req, A: Analysis): string {
+export function kpPosTable(r: OldReq, A: Analysis): string {
   const W = A.L.filter((o) => o.its.length); if (!W.length) return '';
   const tz: StageData[] = d(r, 3).items || [], names: string[] = tz.map((i) => i.name), hit = (a: string, b: string) => { a = norm(a); b = norm(b); return a === b || a.includes(b) || b.includes(a); };
   for (const o of W) for (const i of o.its) if (!names.some((n) => hit(n, i.n))) names.push(i.n);

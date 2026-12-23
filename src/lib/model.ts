@@ -1,4 +1,4 @@
-// Data types and the fixed description of the 12-stage process.
+// Data types, statuses, reference values and the document forms.
 
 export interface Org {
   name: string; city: string; dir: string; it: string; proc: string; acc: string; hr: string; fin: string;
@@ -8,17 +8,76 @@ export interface Org {
 /** Values of one stage form: text fields, checkbox lists, row tables. */
 export type StageData = Record<string, any>;
 
-export interface Req {
-  id: string; no: number; year: number; created: string;
-  stage: number; status: string;
-  d: Record<number, StageData>;
-  done: Record<number, string>;
-  /** [time, what happened, who] */
-  log: [number, string, string?][];
-  /** Assets taken from stock instead of buying, and the purchase stages this made unnecessary. */
-  stock?: string[]; skip?: number[];
-  sample?: boolean; upd?: number;
+/** A request as it was kept before version 4: twelve stages in one form. Converted by migrate.ts, its forms stay in d. */
+export interface OldReq {
+  id: string; no: number; year: number; created: string; stage: number; status: string;
+  d: Record<number, StageData>; done: Record<number, string>; log: Log[];
+  stock?: string[]; skip?: number[]; sample?: boolean; upd?: number;
 }
+/** [time, what happened, who] */
+export type Log = [number, string, string?];
+
+export type LineSt = 'Проверка' | 'Закупка' | 'На утверждении' | 'Утверждено' | 'Заказано' | 'Зарезервировано' | 'Готово к выдаче' | 'Выдано' | 'Возвращено';
+/** One unit the employee needs: it has its own source, status and history. */
+export interface Line {
+  id: string; type: string; spec: string; min?: { ram?: number; ssd?: number; cpu?: number; inch?: number };
+  st: LineSt; asset?: string; inv?: string; name?: string; pur?: string;
+  /** Guide price of the grade. */
+  price?: number; cur?: string;
+  /** Why the unit differs from the grade. */
+  why?: string; hist: Log[];
+  /** What the notes of HR changed against the grade. */
+  note?: string;
+}
+export type ReqSt = 'На проверке' | 'На доработке' | 'В работе' | 'В эксплуатации' | 'Закрыта' | 'Отклонена' | 'Отозвана';
+export interface Req {
+  id: string; v: 2; rev?: number; no: number; year: number; created: string; status: ReqSt;
+  /** Mail and name of the author. */
+  creator?: string; author?: string;
+  emp: string; pos: string; dept: string; dir?: string; head: string; empMail?: string;
+  kind: string; due: string; why: string; extra?: string; need: string[]; note?: string;
+  grade?: string; gradeWhy?: string;
+  /** Another grade than the suggested one has to be confirmed by an administrator. */
+  exc?: '' | 'wait' | 'ok'; excWhy?: string;
+  lines: Line[]; eta?: string;
+  src?: '' | 'hr';
+  /** Made from an offer by HR: the notes, the set worked out from them and what NavTech has to read themselves. */
+  hire?: { note: string; lines: Line[]; rest: string[]; staff?: string; order?: string; orderDate?: string };
+  prep?: StageData; issue?: StageData;
+  log: Log[]; sample?: boolean; upd?: number;
+  /** Forms of the former process, kept as they were. */
+  old?: { stage: number; status: string; d: Record<number, StageData>; done: Record<number, string>; skip?: number[]; stock?: string[] };
+}
+
+export interface Offer {
+  sup: string; supId?: string; sum: number; cur: string; days?: number; war?: number; pay?: string; valid?: string;
+  avail?: string; note?: string; file?: string; fileName?: string;
+  /** Model and price for every line of the purchase. */
+  items: { line: string; model: string; price: number }[];
+}
+export type PurSt = 'draft' | 'approval' | 'approved' | 'ordered' | 'received' | 'rejected' | 'cancelled';
+export const PST: Record<PurSt, string> = { draft: 'Сбор предложений', approval: 'На утверждении', approved: 'Утверждена', ordered: 'Заказано', received: 'Получено', rejected: 'Отклонена', cancelled: 'Отменена' };
+export interface Purchase {
+  id: string; rev?: number; no: string; year: number; created: string; req: string; reqNo: string; dept: string; emp: string; status: PurSt;
+  lines: { id: string; type: string; spec: string; price: number; cur: string }[];
+  offers: Offer[]; rec: number; recWhy: string; overWhy: string;
+  /** Set by the finance decision. sumB and fact are in hundredths of the budget currency. */
+  pick: number; sum: number; cur: string; rate: number; rateOn: string; sumB: number; budget: string; cat: string; fact: number;
+  decided: { at: string; by: string; name: string; why: string } | null;
+  order: { dtype: string; dno: string; ddate: string; eta: string; sum: number; pay: string; name: string } | null;
+  recv: { date: string; waybill: string; sum: number; rate: number; loc: string; mol: string; note: string; name: string; assets: string[]; photos?: string[] } | null;
+  log: { t: number; x: string; w: string }[]; by?: string; at?: string;
+}
+export interface Budget {
+  id: string; rev?: number; name: string; year: number; cur: string; item: string; dept: string; approved: string; status: 'Утверждён' | 'Проект' | 'Закрыт';
+  /** Hundredths of the currency. */
+  total: number; reserved: number; spent: number; cats: Record<string, { lim: number; reserved: number; spent: number }>; last?: string; by?: string; at?: string;
+}
+export interface Ledger { id: string; budget: string; kind: 'open' | 'fund' | 'move' | 'edit' | 'reserve' | 'spend' | 'release'; dTotal: number; dRes: number; dSpent: number; pur?: string; cat?: string; txt: string; /** Plan before a revision. */ was?: number; /** What else changed: limits, dates, names. */ diff?: string; name?: string; by?: string; at: string }
+export const LKIND: Record<Ledger['kind'], string> = { open: 'Бюджет создан', fund: 'Пересмотр суммы', move: 'Перераспределение', edit: 'Правка карточки', reserve: 'Резерв под закупку', spend: 'Фактический расход', release: 'Резерв снят' };
+export interface Supplier { id: string; name: string; contact?: string; phone?: string; mail?: string; inn?: string; cats: string[]; pay?: string; days?: number; war?: number; note?: string; off?: boolean; by?: string; at?: string }
+export interface Rate { id: string; from: string; to: string; rate: number; date: string; src?: string; by?: string; at?: string }
+export interface Journal { id: string; act: string; txt: string; ref?: string; assets?: string[]; by: string; name: string; at: string }
 
 export interface Move {
   d: string; a: string; txt?: string; why?: string; note?: string; state?: string; com?: string;
@@ -32,10 +91,14 @@ export interface Asset {
   id: string; inv: string; name?: string; type: string; vendor: string; model: string; params: string;
   cond: string; sn: string; cost?: string | number; req?: string; reqNo?: string; acc?: string; war?: string;
   status: string; holder: string; pos: string; dept: string; loc?: string; mol?: string; since?: string;
-  hist: Move[]; sample?: boolean; upd?: number;
+  hist: Move[]; sample?: boolean; upd?: number; rev?: number;
+  /** Request the unit is reserved for; returned and not checked yet; mail of the holder. */
+  res?: string; chk?: boolean; hmail?: string;
+  /** Currency of the cost; purchase it came with. */
+  cur?: string; pur?: string;
 }
 
-export interface Person { id: string; n?: string; name?: string; pos?: string; posTj?: string; dept?: string; hired?: string; upd?: number }
+export interface Person { id: string; n?: string; name?: string; pos?: string; posTj?: string; dept?: string; dir?: string; mail?: string; hired?: string; upd?: number; rev?: number }
 
 export interface Tpl { id: string; name: string; size: number; at: string; b64: string }
 
@@ -47,26 +110,16 @@ export type FieldSpec = [string, string, string?, any?];
 
 export interface Stage { n: number; t: string; s: string; who: string; doc: string; code: string; f: FieldSpec[] }
 
-export const ORG0: Org = { name: 'ООО «Компания»', city: '', dir: '', it: '', proc: '', acc: '', hr: '', fin: '', prefix: 'IT', cur: 'сум' };
+export const ORG0: Org = { name: 'ООО «Компания»', city: '', dir: '', it: '', proc: '', acc: '', hr: '', fin: '', prefix: 'NT', cur: 'TJS' };
 export const DEC = ['', 'Согласовано', 'Отклонено', 'На доработку'];
 export const NEEDS = ['Ноутбук', 'Системный блок', 'Монитор', 'МФУ / принтер', 'Телефон', 'Гарнитура', 'Клавиатура и мышь', 'Док-станция', 'ПО / лицензии'];
-export const SPEC: Record<string, [string, number]> = {
-  'Ноутбук': ['Intel Core i5 / AMD Ryzen 5, 16 ГБ RAM, SSD 512 ГБ, 14–15,6″ IPS, Windows 11 Pro', 9800000],
-  'Системный блок': ['Intel Core i5, 16 ГБ RAM, SSD 512 ГБ, Windows 11 Pro', 8500000],
-  'Монитор': ['24″ IPS, 1920×1080, HDMI + DisplayPort, регулировка высоты', 2300000],
-  'МФУ / принтер': ['Лазерное ч/б, A4, дуплекс, сеть, сканер ADF', 4200000],
-  'Телефон': ['IP-телефон SIP, PoE, 2 линии', 1600000],
-  'Гарнитура': ['USB, шумоподавление микрофона', 650000],
-  'Клавиатура и мышь': ['Проводной комплект, русская раскладка', 350000],
-  'Док-станция': ['USB-C, 2× DisplayPort/HDMI, Ethernet, PD 90 Вт', 1900000],
-  'ПО / лицензии': ['Microsoft 365 Business / офисный пакет, 1 год', 3000000],
-};
 export const TYPES = ['Ноутбук', 'Системный блок', 'Моноблок', 'Монитор', 'МФУ', 'Принтер', 'Телефон', 'Гарнитура', 'Клавиатура и мышь', 'Док-станция', 'Планшет', 'ИБП', 'Сетевое оборудование'];
 export const VENDORS = ['HP', 'Dell', 'Lenovo', 'Apple', 'Asus', 'Acer', 'Samsung', 'Huawei', 'Canon', 'Logitech'];
 export const COND = ['Новый', 'Used'];
 export const CHECKLIST = ['ОС установлена и активирована', 'Драйверы', 'Антивирус', 'Корпоративное ПО', 'Ввод в домен', 'VPN', 'Шифрование диска', 'Групповые политики', 'Почта и мессенджер', 'Резервное копирование'];
 
-export const aName = (a: Partial<Asset>) => (a.type ? [a.type, a.vendor, a.model].filter(Boolean).join(' ') : a.name || '');
+/** The model is often written with the vendor in it: do not repeat it. */
+export const aName = (a: Partial<Asset>) => (a.type ? [a.type, a.vendor && !(a.model || '').toLowerCase().startsWith(a.vendor.toLowerCase()) ? a.vendor : '', a.model].filter(Boolean).join(' ') : a.name || '');
 
 export const ST: Stage[] = [
   { n: 1, t: 'Формирование потребности', s: 'Потребность', who: 'Руководитель отдела', doc: 'Заявка на приобретение IT-оборудования', code: 'ЗЯ', f: [['date', 'Дата заявки', 'date'], ['due', 'Нужно к дате', 'date'], ['dept', 'Подразделение'], ['head', 'Руководитель (инициатор)'], ['emp', 'Сотрудник'], ['pos', 'Должность'], ['kind', 'Основание', 'select', ['Новый сотрудник', 'Замена устаревшего', 'Выход из строя', 'Расширение функций']], ['need', 'Что требуется', 'checks', NEEDS], ['why', 'Обоснование', 'area']] },
@@ -95,15 +148,18 @@ export const MOVEDOC: Record<string, string> = {
   'Возврат из ремонта': 'Акт приёма оборудования из ремонта',
   'Списание': 'Акт списания оборудования',
 };
+/** Statuses of a unit; the first two mean it is in stock. */
+export const FREE = 'Свободно', RES = 'Зарезервировано', OUT = 'Выдано', USE = 'В эксплуатации', FIX = 'В ремонте', BAD = 'Неисправно', OFF = 'Списано';
+export const ASTS = [FREE, RES, OUT, USE, FIX, BAD, OFF];
+export const KINDS = ['Новый сотрудник', 'Замена устаревшего', 'Выход из строя', 'Расширение функций'];
 export const TECH_STATES = ['Исправно', 'Неисправно, ремонт возможен', 'Неисправно, ремонт нецелесообразен', 'Морально устарело'];
 
 /** [key, title, datalist id] */
 export const DICTS: [string, string, string][] = [
-  ['types', 'Типы оборудования', 'dl-types'], ['vendors', 'Производители', 'dl-vendors'], ['depts', 'Подразделения', 'dl-depts'],
-  ['positions', 'Должности', 'dl-pos'], ['suppliers', 'Поставщики', 'dl-sup'], ['locs', 'Места хранения', 'dl-locs'],
+  ['types', 'Типы оборудования', 'dl-types'], ['vendors', 'Производители', 'dl-vendors'], ['depts', 'Подразделения', 'dl-depts'], ['dirs', 'Направления', 'dl-dirs'],
+  ['positions', 'Должности', 'dl-pos'], ['needs', 'Требования к работе', 'dl-needs'], ['locs', 'Места хранения', 'dl-locs'],
 ];
-export const DICT0: Dict = { types: TYPES, vendors: VENDORS, depts: [], positions: [], suppliers: [], locs: ['Склад IT'] };
+export const DICT0: Dict = { types: TYPES, vendors: VENDORS, depts: [], dirs: [], positions: [], suppliers: [], needs: [], locs: ['Склад IT'] };
 /** Stage form fields that get a searchable dropdown. */
 export const LISTS: Record<string, string> = { dept: 'dl-depts', pos: 'dl-pos', emp: 'dl-emps', head: 'dl-emps', sup: 'dl-sup', loc: 'dl-locs', giver: 'dl-emps', mol: 'dl-emps' };
 
-export const IROLES: Record<string, string> = { admin: 'Администратор', editor: 'Редактор', viewer: 'Наблюдатель' };

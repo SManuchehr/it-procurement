@@ -8,3 +8,4 @@ node_modules/
 dist/
 public/vendor/
 *.tsbuildinfo
+public/hr-sheets.txt

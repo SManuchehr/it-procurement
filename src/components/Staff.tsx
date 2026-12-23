@@ -1,16 +1,18 @@
 // Staff: who has what (by the holder in the register). A row opens the person: equipment, handing out, return, details.
 import { useState } from 'react';
 import { ClipboardPaste, PackageCheck, Plus, Undo2 } from 'lucide-react';
-import { S, del, done, put, toast } from '../lib/store';
-import { freeAssets, holds, newReq, rno, stageShort, staffReqs } from '../lib/logic';
-import { fd, match, nk, pad, today, uid } from '../lib/util';
-import { aName, type Person } from '../lib/model';
-import { AssetTag, Chips, Confirm, Drawer, Find, Inv, Loading, Tabs, tag, typed } from './bits';
-import { draft } from './Board';
+import { act, S, toast } from '../lib/store';
+import { savePerson } from '../lib/ops';
+import { freeAssets, holds, isOpen, rno, staffReqs } from '../lib/logic';
+import { personGrade } from '../lib/grades';
+import { can, scope } from '../lib/roles';
+import { fd, match, nk, pad, uid } from '../lib/util';
+import { aName, OUT, USE, type Person } from '../lib/model';
+import { AssetTag, Chips, Confirm, Drawer, Find, Inv, Loading, NowTag, Star, Tabs, tag, typed } from './bits';
+import { newRequest } from './ReqForm';
 import { Combo } from './Combo';
 import { Handover } from './Handover';
 import { openMove } from './MoveDialog';
-import { canEdit } from './nav';
 import { actions, acts, btn, cx, empty, formGrid, head, lbl, note, panel as card, rowLink, stack, tbl, tblBox } from '../ui';
 
 type F = 'all' | 'with' | 'order' | 'without' | 'noname';
@@ -34,57 +36,50 @@ function parseTsv(t: string) {
 }
 const toIso = (x: string) => { const m = String(x || '').match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/); return m ? m[3] + '-' + pad(m[2]) + '-' + pad(m[1]) : /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : ''; };
 const byNo = (n?: string) => (n ? Object.values(S.staff).find((p) => String(p.n || '') === n) : undefined);
-function savePerson(o: Partial<Person>, id?: string) {
-  const own = 's' + String(o.n || '').replace(/[^0-9A-Za-z]/g, '');
-  const key = id || byNo(o.n)?.id || (o.n && !S.staff[own] ? own : 's' + uid());
-  return put('staff', key, Object.assign({}, S.staff[key] || {}, o, { id: key }));
-}
+const keyFor = (o: Partial<Person>) => { const own = 's' + String(o.n || '').replace(/[^0-9A-Za-z]/g, ''); return byNo(o.n)?.id || (o.n && !S.staff[own] ? own : 's' + uid()); };
 /** A corrected name must not cut the person off from their equipment and open requests. */
-function renameLinks(was: string, now: string) {
-  const p: Promise<boolean>[] = [];
-  for (const a of holds(was)) { a.holder = now; p.push(put('assets', a.id, a)); }
-  for (const r of staffReqs({ name: was })) if (r.status === 'В работе' || r.status === 'В эксплуатации') { r.d[1].emp = now; if (r.d[10]?.emp) r.d[10].emp = now; p.push(put('requests', r.id, r)); }
-  return p;
-}
-const EMPTY = { n: '', hired: '', name: '', pos: '', posTj: '', dept: '' };
-const active = (p: Person) => staffReqs(p).filter((r) => r.status === 'В работе');
+const linksOf = (was: string) => ({ assets: holds(was).map((a) => a.id), reqs: staffReqs({ name: was }).filter((r) => isOpen(r) || r.status === 'В эксплуатации').map((r) => r.id) });
+const EMPTY = { n: '', hired: '', name: '', pos: '', posTj: '', dept: '', dir: '', mail: '' };
+const active = (p: Person) => staffReqs(p).filter(isOpen);
 const kind = (p: Person): F => (!p.name ? 'noname' : holds(p.name).length ? 'with' : active(p).length ? 'order' : 'without');
-const createReq = (p: Person) => draft(newReq({ date: today(), due: '', dept: p.dept || '', head: '', emp: p.name, pos: p.pos, kind: 'Новый сотрудник', need: [], why: p.hired ? 'Принят(а) на работу ' + fd(p.hired) : '' }, 'Создана из списка сотрудников'));
+const createReq = (p: Person) => newRequest(p);
 
 function PersonForm({ p, onClose }: { p?: Person; onClose: () => void }) {
   const [form, setForm] = useState({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (p as any)?.[k] || ''])) });
   const F = (k: keyof typeof EMPTY) => ({ value: form[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value }) });
-  const has = holds(p?.name).length;
-  const submit = () => {
+  const has = holds(p?.name).length, ed = can('staff'), [busy, setBusy] = useState(false);
+  const submit = async () => {
     const o = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, String(v).trim()])) as Partial<Person>;
     if (!o.name && !o.pos) { toast('Укажите ФИО или должность'); return; }
     const same = byNo(o.n);
     if (same && same.id !== p?.id) { toast('№ ' + o.n + ' уже занят: ' + (same.name || same.pos), 6000); return; }
     const twin = o.name && Object.values(S.staff).find((z) => z.id !== p?.id && z.name && nk(z.name) === nk(o.name));
     if (twin) { toast('Такой сотрудник уже есть: ' + twin.name + (twin.n ? ', № ' + twin.n : ''), 6000); return; }
-    const moved = p?.name && o.name && p.name !== o.name ? renameLinks(p.name, o.name) : [];
-    done([savePerson(o, p?.id), ...moved], moved.length ? 'Сохранено, имя исправлено и в карточках: ' + moved.length : 'Сохранено');
-    onClose();
+    const fix = p?.name && o.name && (p.name !== o.name || (p.mail || '') !== (o.mail || '').toLowerCase()) ? linksOf(p.name) : undefined, n = fix ? fix.assets.length + fix.reqs.length : 0;
+    setBusy(true); const x = await act((t) => savePerson(t, p?.id || keyFor(o), o, n ? fix : undefined), n ? 'Сохранено, исправлено и в связанных карточках: ' + n : 'Сохранено'); setBusy(false);
+    if (x !== undefined) onClose();
   };
   return (
     <form className={cx(p && card, formGrid)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <label className="col-span-full"><span className={lbl}>Ф.И.О.</span><input autoFocus={!p} {...F('name')} /></label>
+      <label className="col-span-full"><span className={lbl}>Ф.И.О. или должность<Star /></span><input autoFocus={!p} {...F('name')} /></label>
       <label><span className={lbl}>Должность</span><Combo list="dl-pos" value={form.pos} onChange={(v) => setForm({ ...form, pos: v })} /></label>
       <label><span className={lbl}>Подразделение</span><Combo list="dl-depts" value={form.dept} onChange={(v) => setForm({ ...form, dept: v })} /></label>
+      <label><span className={lbl}>Направление</span><Combo list="dl-dirs" value={form.dir} onChange={(v) => setForm({ ...form, dir: v })} /></label>
+      <label><span className={lbl}>Почта (для входа в систему)</span><input type="email" {...F('mail')} /></label>
       <label className="col-span-full"><span className={lbl}>Вазифа (тоҷикӣ)</span><input {...F('posTj')} /></label>
       <label><span className={lbl}>№ по штату</span><input inputMode="numeric" {...F('n')} /></label>
       <label><span className={lbl}>Дата приёма</span><input type="date" {...F('hired')} /></label>
       <div className={acts}>
-        <button type="submit" className={btn.hot}>{p ? 'Сохранить' : 'Добавить'}</button>
+        <button type="submit" className={btn.hot} disabled={busy}>{p ? 'Сохранить' : 'Добавить'}</button>
         <button type="button" onClick={onClose}>Отмена</button>
-        {p && <Confirm className={cx(btn.warn, 'ml-auto')} ask={has ? 'За ним числится: ' + has + ' ед. Удалить?' : 'Точно удалить?'} onConfirm={() => { done(del('staff', p.id), 'Удалено из списка'); onClose(); }}>Удалить из списка</Confirm>}
+        {p && ed && <Confirm className={cx(btn.warn, 'ml-auto')} ask={'Удалить из списка: ' + (p.name || p.pos) + '?'} text={has ? 'За сотрудником числится оборудование: ' + has + ' ед. Сначала примите его на склад.' : 'Заявки и история оборудования останутся.'} ok="Удалить из списка" onConfirm={async () => { if ((await act(async (t) => { t.del('staff', p.id); t.note('Сотрудники', 'Удалён из списка: ' + (p.name || p.pos)); }, 'Удалено из списка')) !== undefined) onClose(); }}>Удалить из списка</Confirm>}
       </div>
     </form>
   );
 }
 
 function PersonCard({ p, start, onClose }: { p: Person; start?: 'issue'; onClose: () => void }) {
-  const ed = canEdit(), [view, setView] = useState<'eq' | 'data' | 'issue' | 'back'>(p.name || !ed ? start || 'eq' : 'data');
+  const ed = can('staff'), hand = can('stock'), g = personGrade(p), [view, setView] = useState<'eq' | 'data' | 'issue' | 'back'>(p.name || !ed ? start || 'eq' : 'data');
   const A = holds(p.name), R = staffReqs(p).sort((a, b) => b.year - a.year || b.no - a.no);
   const past = Object.values(S.assets).filter((a) => !A.includes(a) && a.hist?.some((h) => nk(h.emp || h.from?.holder || '') === nk(p.name)));
   if (view === 'issue' || view === 'back') return <Handover person={{ name: p.name!, pos: p.pos }} back={view === 'back'} onBack={() => setView('eq')} />;
@@ -94,15 +89,15 @@ function PersonCard({ p, start, onClose }: { p: Person; start?: 'issue'; onClose
       {view === 'data' ? <PersonForm p={p} onClose={onClose} /> : (
         <div className="grid gap-4">
           <section className={card}>
-            <h3 className="mb-3">Сейчас числится{A.length > 0 && ': ' + A.length}</h3>
+            <h3 className="mb-3">Сейчас числится{A.length > 0 && ': ' + A.length}</h3>{g && <p className={cx(note, 'mb-3')}>Рекомендуемый грейд: {g.id} {g.name}</p>}
             {A.length ? <ul className="m-0 grid list-none gap-2 p-0">{A.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1"><Inv>{a.inv}</Inv><span className="flex-1 basis-40">{aName(a)}<span className={cx(note, 'block')}>S/N {a.sn || 'нет'}{a.since && ' · с ' + fd(a.since)}</span></span><AssetTag a={a} /><button type="button" className={btn.quiet} onClick={() => openMove(a.id)}>Открыть</button></li>)}</ul> : <p className="text-mute">Оборудования нет.</p>}
-            {ed && <div className={cx(acts, 'mt-4')}>
-              <button type="button" className={A.length ? undefined : btn.hot} onClick={() => setView('issue')}><PackageCheck size={16} />Выдать со склада</button>
-              {A.length > 0 && <button type="button" onClick={() => setView('back')}><Undo2 size={16} />Принять на склад</button>}
-              <button type="button" onClick={() => createReq(p)}><Plus size={16} />Заявка на закупку</button>
+            {(hand || can('req.create')) && <div className={cx(acts, 'mt-4')}>
+              {hand && <><button type="button" className={A.length ? undefined : btn.hot} onClick={() => setView('issue')}><PackageCheck size={16} />Выдать со склада</button>
+              {A.length > 0 && <button type="button" onClick={() => setView('back')}><Undo2 size={16} />Принять на склад</button>}</>}
+              {can('req.create') && <button type="button" onClick={() => createReq(p)}><Plus size={16} />Новая заявка</button>}
             </div>}
           </section>
-          {R.length > 0 && <section className={card}><h3 className="mb-2">Заявки</h3><ul className="m-0 grid list-none gap-1.5 p-0">{R.map((r) => <li key={r.id}><a href={'#z-' + r.id}>{rno(r)}</a> <span className="text-mute">{r.status === 'В работе' ? 'этап ' + r.stage + ', ' + stageShort(r).toLowerCase() : r.status.toLowerCase()}</span></li>)}</ul></section>}
+          {R.length > 0 && <section className={card}><h3 className="mb-2">Заявки</h3><ul className="m-0 grid list-none gap-1.5 p-0">{R.map((r) => <li key={r.id}><a href={'#z-' + r.id}>{rno(r)}</a> <NowTag r={r} /></li>)}</ul></section>}
           {past.length > 0 && <section className={card}><h3 className="mb-2">Пользовался раньше</h3><ul className="m-0 grid list-none gap-1.5 p-0">{past.map((a) => <li key={a.id}><button type="button" className={btn.link} onClick={() => openMove(a.id)}>{a.inv}</button> <span className="text-mute">{aName(a)}</span></li>)}</ul></section>}
         </div>
       )}
@@ -117,22 +112,22 @@ export function Staff() {
   const [f, setFRaw] = useState<F>(savedF);
   const [side, setSide] = useState<Side>(() => { const id = opened; opened = null; return id ? { id } : null; });
   const [paste, setPaste] = useState('');
-  const L = Object.values(S.staff).sort((a, b) => (Number(a.n) || 9999) - (Number(b.n) || 9999)), ed = canEdit(), free = freeAssets().length;
+  const L = Object.values(S.staff).sort((a, b) => (Number(a.n) || 9999) - (Number(b.n) || 9999)), ed = can('staff'), hand = can('stock'), free = freeAssets().length, [busy, setBusy] = useState(false);
   const setF = (v: F) => { savedF = v; setFRaw(v); };
   const cnt = (k: F) => L.filter((p) => kind(p) === k).length;
   const rows = L.filter((p) => (f === 'all' || kind(p) === f) && match(q, p.n, p.name, p.pos, p.posTj, p.dept));
   const who = side && typeof side === 'object' ? S.staff[side.id] : undefined, close = () => { typed.on = false; setSide(null); };
 
-  const load = () => {
-    let n = 0; const p: Promise<boolean>[] = [];
+  const load = async () => {
+    const L: [string, Partial<Person>, ReturnType<typeof linksOf> | undefined][] = [];
     for (const c of parseTsv(paste)) {
       if (c.length < 4 || !/^\d+$/.test(c[0])) continue;
-      const five = c.length >= 5, name = five ? c[3] : c[2], was = byNo(c[0]);
-      if (was?.name && name && nk(was.name) === nk(name) && was.name !== name) p.push(...renameLinks(was.name, name));
-      p.push(savePerson({ n: c[0], pos: c[1], posTj: five ? c[2] : '', name, hired: toIso(five ? c[4] : c[3]) })); n++;
+      const five = c.length >= 5, name = five ? c[3] : c[2], was = byNo(c[0]), o = { n: c[0], pos: c[1], posTj: five ? c[2] : '', name, hired: toIso(five ? c[4] : c[3]) };
+      const fix = was?.name && name && nk(was.name) === nk(name) && was.name !== name ? linksOf(was.name) : undefined; L.push([keyFor(o), o, fix && fix.assets.length + fix.reqs.length ? fix : undefined]);
     }
-    if (!n) { toast('Не нашёл строк: первый столбец должен быть номером'); return; }
-    done(p, 'Загружено строк: ' + n); setPaste(''); close();
+    if (!L.length) { toast('Не нашёл строк: первый столбец должен быть номером'); return; }
+    setBusy(true); let n = 0; for (const [id, o, fix] of L) { if ((await act((t) => savePerson(t, id, o, fix))) === undefined) break; n++; } setBusy(false);
+    toast('Загружено строк: ' + n + ' из ' + L.length, 5000); if (n === L.length) { setPaste(''); close(); }
   };
 
   return (
@@ -147,7 +142,7 @@ export function Staff() {
           </>}
         </div>
       </div>
-      {!S.ready ? <Loading /> : !L.length ? <div className={tblBox}><p className={empty}>Список пуст. Вставьте строки штатного расписания из Excel или добавьте сотрудника вручную.</p></div> : (
+      {!S.ready ? <Loading /> : !L.length ? <div className={tblBox}><p className={empty}>{scope() === 'dept' ? 'В списке нет сотрудников вашего подразделения.' : 'Список пуст. Вставьте строки штатного расписания из Excel или добавьте сотрудника вручную.'}</p></div> : (
         <>
           <div className="mb-3">
             <Chips label="Фильтр сотрудников" value={f} onPick={setF} list={[['all', 'Все', L.length], ['without', 'Без оборудования', cnt('without'), 'wait'], ['order', 'Ждут по заявке', cnt('order')], ['with', 'С оборудованием', cnt('with')], ['noname', 'Без ФИО', cnt('noname')]]} />
@@ -166,10 +161,10 @@ export function Staff() {
                       <td className="whitespace-nowrap" data-l="Дата приёма">{fd(p.hired)}</td>
                       <td data-l="Оборудование">
                         <span className="grid gap-1 max-sm:justify-items-end">
-                          {A.map((a) => <span key={a.id} className="flex flex-wrap items-center gap-1.5"><button type="button" className="min-h-0! rounded-[5px] border-0 bg-transparent p-0" aria-label={'Открыть карточку ' + a.inv} onClick={() => openMove(a.id)}><Inv>{a.inv}</Inv></button>{aName(a)} {a.status !== 'Выдан' && <AssetTag a={a} />}</span>)}
-                          {R.map((r) => <span key={r.id} className={note}>заявка <a href={'#z-' + r.id}>{rno(r)}</a>, этап {r.stage}: {stageShort(r).toLowerCase()}</span>)}
-                          {!A.length && !R.length && p.name && (ed
-                            ? <span className="-my-1.5 -ml-2 flex flex-wrap max-sm:justify-end">{free > 0 && <button type="button" className={cx(btn.quiet, 'min-h-8 px-2')} onClick={() => setSide({ id: p.id, issue: true })}><PackageCheck size={16} />Выдать со склада</button>}<button type="button" className={cx(btn.quiet, 'min-h-8 px-2')} onClick={() => createReq(p)}><Plus size={16} />Создать заявку</button></span>
+                          {A.map((a) => <span key={a.id} className="flex flex-wrap items-center gap-1.5"><button type="button" className="min-h-0! rounded-[5px] border-0 bg-transparent p-0" aria-label={'Открыть карточку ' + a.inv} onClick={() => openMove(a.id)}><Inv>{a.inv}</Inv></button>{aName(a)} {![OUT, USE].includes(a.status) && <AssetTag a={a} />}</span>)}
+                          {R.map((r) => <span key={r.id} className={note}>заявка <a href={'#z-' + r.id}>{rno(r)}</a> <NowTag r={r} /></span>)}
+                          {!A.length && !R.length && p.name && (hand || can('req.create')
+                            ? <span className="-my-1.5 -ml-2 flex flex-wrap max-sm:justify-end">{hand && free > 0 && <button type="button" className={cx(btn.quiet, 'min-h-8 px-2')} onClick={() => setSide({ id: p.id, issue: true })}><PackageCheck size={16} />Выдать со склада</button>}{can('req.create') && <button type="button" className={cx(btn.quiet, 'min-h-8 px-2')} onClick={() => createReq(p)}><Plus size={16} />Создать заявку</button>}</span>
                             : <span className="text-mute">нет</span>)}
                         </span>
                       </td>
@@ -188,7 +183,7 @@ export function Staff() {
         <Drawer title="Вставить из Excel" onClose={close}>
           <p className="mb-3">Скопируйте из штатного расписания строки со столбцами №, Должность, Вазифа, Ф.И.О., Дата приёма и вставьте сюда. Строки с тем же № обновятся.</p>
           <textarea rows={12} aria-label="Строки из Excel" value={paste} onChange={(e) => setPaste(e.target.value)} />
-          <div className="mt-3 flex gap-2"><button type="button" className={btn.hot} disabled={!paste.trim()} onClick={load}>Загрузить строки</button><button type="button" onClick={close}>Отмена</button></div>
+          <div className="mt-3 flex gap-2"><button type="button" className={btn.hot} disabled={!paste.trim() || busy} onClick={load}>Загрузить строки</button><button type="button" onClick={close}>Отмена</button></div>
         </Drawer>
       )}
     </>

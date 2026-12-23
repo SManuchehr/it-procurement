@@ -5,9 +5,13 @@ import {
   getAuth, onAuthStateChanged, getRedirectResult, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
   signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, type Auth, type User,
 } from 'firebase/auth';
-import { getFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, getDoc, type Firestore } from 'firebase/firestore';
-import { S, emit, type Db } from './store';
-import { IROLES } from './model';
+import {
+  getFirestore, collection, doc, onSnapshot, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, where,
+  type Firestore, type QueryConstraint,
+} from 'firebase/firestore';
+import { attachShared, emit, fill, fillSetting, S, setMode, toast, type Account } from './store';
+import type { Db, Doc } from './db';
+import { can, isBase, roleDef, scopeOf } from './roles';
 
 export interface FbConfig { apiKey: string; authDomain: string; projectId: string; storageBucket?: string; messagingSenderId?: string; appId: string; prefix?: string }
 
@@ -47,49 +51,80 @@ export const resetPassword = (email: string) => sendPasswordResetEmail(auth, ema
 export const resendVerification = () => (user ? sendEmailVerification(user) : Promise.resolve());
 export const logout = () => signOut(auth).then(() => location.reload());
 
-/** Map app paths (requests/…, settings/org/templates/…) to collections (with an optional name prefix); docs are stored as JSON text. */
-function fbDb(db: Firestore, pre: string): Db {
-  const ref = (p: string) => { const a = p.split('/'); a[0] = pre + a[0]; return a.join('/'); };
-  const dec = (v: any) => { if (!v) return undefined; if (typeof v.json === 'string') { try { return JSON.parse(v.json); } catch { return {}; } } return v; };
-  const wrapE = (e: any) => { const o: any = new Error((e && e.message) || String(e)); o.code = e && e.code === 'permission-denied' ? 'invalid_argument' : (e && e.code) || ''; return o; };
+/** Transactions on Firestore: the server checks the rules for the whole set and applies all of it or nothing. */
+export function fireDb(db: Firestore, me: () => Account | null, pre = ''): Db {
   return {
-    collection: (p) => ({ onSnapshot: (cb, fail) => onSnapshot(collection(db, ref(p)), (s) => cb({ docs: s.docs.map((x) => ({ id: x.id, data: () => dec(x.data()) })), metadata: { fromCache: s.metadata.fromCache } }), fail) }),
-    doc: (p) => ({
-      onSnapshot: (cb, fail) => onSnapshot(doc(db, ref(p)), (s) => cb({ exists: s.exists(), data: () => dec(s.data()), metadata: { fromCache: s.metadata.fromCache } }), fail),
-      set: (obj) => setDoc(doc(db, ref(p)), { json: JSON.stringify(obj), at: new Date().toISOString(), by: S.me?.email || '' }).catch((e) => { throw wrapE(e); }),
-      delete: () => deleteDoc(doc(db, ref(p))).catch((e) => { throw wrapE(e); }),
-    }),
+    me,
+    tx: async (f) => {
+      // Someone else may commit between our reading and writing. The rules then refuse the stale version before the
+      // database reports the conflict, so a refusal is final only when a second look finds the same data.
+      for (let n = 0, was = ''; ; n++) {
+        let seen: string[] = [];
+        try {
+          return await runTransaction(db, async (tx) => {
+            seen = [];
+            return f({
+              get: async (p) => { const s = await tx.get(doc(db, pre + p)), v = s.exists() ? s.data() : undefined; seen.push(p + JSON.stringify(v ?? null)); return v; },
+              // The time of journal and ledger lines is set by the server.
+              set: (p, v) => { tx.set(doc(db, pre + p), /^(journal|ledger)\//.test(p) && !v.restored ? { ...v, ts: serverTimestamp() } : v); },
+              del: (p) => { tx.delete(doc(db, pre + p)); },
+            });
+          });
+        } catch (e: any) {
+          const now = seen.sort().join();
+          if (e?.code !== 'permission-denied' || now === was || n > 7) throw e;
+          was = now; await new Promise((r) => setTimeout(r, 40 + Math.random() * 160 * (n + 1)));
+        }
+      }
+    },
   };
 }
 
-/** Sign in, check the role, and resolve with the database once the user has access. */
-export function connectFirebase(C: FbConfig): Promise<Db> {
+/** Subscribe to everything the role may read, and only to that: the rules refuse wider queries. */
+function listen(db: Firestore, pre: string, me: Account) {
+  setMode('Подключение к общей базе…');
+  const slow = setTimeout(() => setMode('Общая база пока недоступна'), 10000), wait = new Set<string>();
+  const fail = (name: string) => (e: any) => {
+    clearTimeout(slow); setMode('Общая база недоступна (' + (e?.code || name) + ')');
+    if (e?.code === 'permission-denied') toast('Нет доступа к разделу «' + name + '». Администратору: опубликуйте правила из файла firestore.rules', 10000);
+  };
+  const got = (k: string, cached: boolean) => { if (!cached) wait.delete(k); if (!wait.size) { clearTimeout(slow); S.ready = true; S.mode = 'Общая база: изменения видят все с доступом'; } emit(); };
+  const col = (name: string, ...c: QueryConstraint[]) => { wait.add(name); onSnapshot(query(collection(db, pre + name), ...c), (s) => { fill(name, s.docs.map((d) => [d.id, d.data()])); got(name, s.metadata.fromCache); }, fail(name)); };
+  const all = scopeOf(me.role) === 'all', head = scopeOf(me.role) === 'dept';
+  for (const id of ['org', 'dicts', 'grades']) { wait.add(id); onSnapshot(doc(db, pre + 'settings/' + id), (s) => { fillSetting(id, s.exists() ? s.data() : undefined); got(id, s.metadata.fromCache); }, fail(id)); }
+  col('settings/org/templates');
+  // Rights decide what is loaded, so a change of one's own rights needs a fresh start of the page.
+  const mine = () => roleDef(me.role).acts.slice().sort().join(), had = mine();
+  onSnapshot(collection(db, pre + 'rights'), (s) => { fill('rights', s.docs.map((d) => [d.id, d.data()])); if (mine() !== had) toast('Ваши права изменили. Обновите страницу, чтобы они заработали полностью', 15000); emit(); }, () => {});
+  if (all) { col('requests'); col('assets'); col('staff'); }
+  else if (head) { const own = where('dept', '==', me.dept || '-'); col('requests', own); col('assets', own); col('staff', own); }
+  else { col('requests', where('empMail', '==', me.email)); col('assets', where('hmail', '==', me.email)); }
+  if (can('commerce')) { col('purchases'); col('budgets'); col('suppliers'); col('rates'); col('ledger'); }
+  if (can('journal')) col('journal', orderBy('at', 'desc'), limit(400));
+  if (can('access')) onSnapshot(collection(db, pre + 'roles'), (s) => { S.acc = s.docs.map((x) => ({ email: x.id, role: '', ...x.data() })).sort((a, b) => (a.email < b.email ? -1 : 1)); emit(); }, () => { S.acc = []; emit(); });
+}
+
+/** Sign in, check the role, and start loading once the user has access. */
+export function connectFirebase(C: FbConfig) {
   const app = initializeApp(C, 'itp'), db = getFirestore(app), pre = C.prefix || '';
   auth = getAuth(app); auth.languageCode = 'ru';
-  let redirErr = '';
+  let redirErr = '', started = false;
   const rr = getRedirectResult(auth).catch((e) => { redirErr = authMsg(e); });
-  return new Promise((done) => {
-    let started = false;
-    onAuthStateChanged(auth, async (u) => {
-      user = u;
-      if (started) { if (!u) location.reload(); return; }
-      if (!u) { await rr; setGate({ phase: 'form', err: redirErr }); return; }
-      if (!u.emailVerified) { setGate({ phase: 'unverified', email: u.email || '', err: '' }); return; }
-      const em = (u.email || '').toLowerCase(), diag: string[] = [];
-      let role = '';
-      try { const r = await getDoc(doc(db, pre + 'roles', em)); role = r.exists() ? r.data().role : ''; diag.push(pre + 'roles: ' + (r.exists() ? 'роль «' + role + '»' : 'записи нет')); }
-      catch (e: any) { diag.push(pre + 'roles: ' + (e.code || e.message)); }
-      if (!IROLES[role]) { setGate({ phase: 'denied', email: em, pd: diag.some((x) => /permission-denied/.test(x)), diag: diag.join('; ') }); return; }
-      started = true;
-      const rcol = pre + 'roles';
-      S.me = {
-        email: em, name: u.displayName || em, role,
-        setRole: (e, r) => setDoc(doc(db, rcol, e), { role: r, by: em, at: new Date().toISOString() }),
-        delRole: (e) => deleteDoc(doc(db, rcol, e)),
-      };
-      if (role === 'admin') onSnapshot(collection(db, rcol), (s) => { S.acc = s.docs.map((x) => ({ email: x.id, role: x.data().role })).sort((a, b) => (a.email < b.email ? -1 : 1)); emit(); }, () => { S.acc = []; emit(); });
-      setGate({ phase: 'in' }); emit();
-      done(fbDb(db, pre));
-    });
+  onAuthStateChanged(auth, async (u) => {
+    user = u;
+    if (started) { if (!u) location.reload(); return; }
+    if (!u) { await rr; setGate({ phase: 'form', err: redirErr }); return; }
+    if (!u.emailVerified) { setGate({ phase: 'unverified', email: u.email || '', err: '' }); return; }
+    const em = (u.email || '').toLowerCase(); let a: Doc = {}, diag = '';
+    try { const r = await getDoc(doc(db, pre + 'roles', em)); a = r.exists() ? r.data() : {}; diag = r.exists() ? 'роль «' + a.role + '»' : 'записи нет'; }
+    catch (e: any) { diag = e.code || e.message; }
+    let rights: [string, Doc][] = [];
+    if (a.role) try { rights = (await getDocs(collection(db, pre + 'rights'))).docs.map((d) => [d.id, d.data()]); } catch { /* the rules of the former version do not know this collection: built-in rights work */ }
+    if (!isBase(a.role) && !rights.some(([id]) => id === a.role)) { setGate({ phase: 'denied', email: em, pd: /permission-denied/.test(diag), diag }); return; }
+    started = true;
+    S.me = { email: em, name: a.name || u.displayName || em, role: a.role, dept: a.dept || '' };
+    attachShared(fireDb(db, () => S.me, pre), async (p) => { const s = await getDoc(doc(db, pre + p)); return s.exists() ? { ...s.data(), id: s.id } : undefined; },
+      async (c, f, v) => (await getDocs(f ? query(collection(db, pre + c), where(f, '==', v)) : collection(db, pre + c))).docs.map((d) => ({ ...d.data(), id: d.id } as Doc)));
+    fill('rights', rights); listen(db, pre, S.me); setGate({ phase: 'in' }); emit();
   });
 }

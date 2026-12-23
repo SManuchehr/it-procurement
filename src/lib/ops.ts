@@ -1,0 +1,263 @@
+// Operations on requests, stock and staff. Each one is a single transaction (see db.ts): it checks the fresh data and changes everything together.
+import { S } from './store';
+import { need, type T } from './db';
+import { addMonths, fd, nk, norm, today, uid } from './util';
+import { aName, BAD, FIX, FREE, ISSUE, MOVES, OFF, OUT, RES, USE, type Asset, type Line, type Move, type Person, type Purchase, type Req, type StageData } from './model';
+import { fit, gradeOf } from './grades';
+import { roleCan } from './roles';
+
+export const rno = (r: { year: number; no: number }) => r.year + '-' + String(r.no).padStart(3, '0');
+export const say = (t: T, o: { log?: unknown[] }, txt: string) => { (o.log = o.log || []).push([t.now, txt, t.me.name || undefined].filter((x) => x !== undefined)); };
+export const step = (t: T, l: Line, st: Line['st'], txt: string) => { l.st = st; (l.hist = l.hist || []).push([t.now, txt, t.me.name] as Line['hist'][0]); };
+const year = () => new Date().getFullYear();
+const getReq = async (t: T, id: string) => t.must<Req>('requests', id, 'Заявка');
+const getAsset = async (t: T, id: string) => t.must<Asset>('assets', id, 'Оборудование');
+const isWork = (r: Req) => need(r.status === 'В работе', 'Заявка ' + rno(r) + ' не в работе (' + r.status.toLowerCase() + ')');
+
+/* ---------- request: need of the head, check by NavTech ---------- */
+export type ReqForm = Pick<Req, 'emp' | 'pos' | 'dept' | 'dir' | 'head' | 'empMail' | 'kind' | 'due' | 'why' | 'extra' | 'need'>;
+const FORM: (keyof ReqForm)[] = ['emp', 'pos', 'dept', 'dir', 'head', 'empMail', 'kind', 'due', 'why', 'extra', 'need'];
+const checkForm = (f: ReqForm) => { need(f.emp?.trim(), 'Укажите сотрудника'); need(f.dept?.trim(), 'Укажите подразделение'); need(f.need?.length, 'Отметьте, что требуется'); need(f.why?.trim(), 'Напишите обоснование'); };
+
+export async function createReq(t: T, f: ReqForm): Promise<Req> {
+  checkForm(f);
+  const y = year(), no = await t.next('req-' + y, Object.values(S.reqs).filter((r) => r.year === y).reduce((m, r) => Math.max(m, r.no || 0), 0));
+  const r: Req = { ...f, empMail: (f.empMail || '').toLowerCase(), id: uid(), v: 2, no, year: y, created: today(), status: 'На проверке', creator: t.me.email, author: t.me.name, exc: '', lines: [], log: [] };
+  say(t, r, 'Заявка создана'); t.put('requests', r.id, r); t.note('Заявка', 'Создана заявка ' + rno(r) + ': ' + r.emp, r.id);
+  return r;
+}
+export async function editReq(t: T, id: string, f: ReqForm) {
+  checkForm(f);
+  const r = await getReq(t, id), again = r.status === 'На доработке';
+  need(!['Закрыта', 'Отклонена', 'Отозвана'].includes(r.status), 'Заявка завершена, менять её нельзя');
+  need(!r.lines.some((l) => l.st === 'Выдано') || nk(r.emp) === nk(f.emp), 'Оборудование уже выдано: сменить сотрудника в заявке нельзя');
+  for (const k of FORM) if (f[k] !== undefined) (r as any)[k] = f[k];
+  // The set of an offer follows a corrected need; the positions that stay keep what the notes changed.
+  if (r.hire) r.hire.lines = [...r.hire.lines.filter((l) => r.need.includes(l.type)), ...linesFor(r.need.filter((n) => !r.hire!.lines.some((l) => l.type === n)), r.grade)];
+  r.empMail = (r.empMail || '').toLowerCase();
+  if (again) r.status = 'На проверке';
+  say(t, r, again ? 'Доработана и отправлена на проверку' : 'Данные заявки изменены'); t.put('requests', id, r); t.note('Заявка', 'Изменена заявка ' + rno(r), id);
+}
+export interface HireForm { emp: string; pos: string; dept: string; dir: string; head: string; empMail: string; due: string; grade: string; gradeWhy: string; note: string; order?: string; orderDate?: string }
+/** A vacant row of the staff list that the new person takes. */
+export const vacancy = (pos: string, dept: string) => Object.values(S.staff).find((p) => !p.name && p.pos && norm(p.pos) === norm(pos) && norm(p.dept) === norm(dept));
+/** HR fills in an offer; the person goes to the staff list and the request for equipment is made at the same moment. */
+export async function hireReq(t: T, f: HireForm, plan: { lines: Line[]; rest: string[] }, best?: string, id?: string, key?: string): Promise<Req> {
+  need(f.emp.trim().split(/\s+/).length > 1, 'Укажите фамилию и имя'); need(f.pos.trim(), 'Выберите должность'); need(f.dept.trim(), 'Выберите отдел'); need(f.due, 'Укажите дату выхода'); need(f.grade, 'Выберите грейд'); need(plan.lines.length, 'В комплекте нет ни одной позиции');
+  need(!best || best === f.grade || f.gradeWhy.trim(), 'Грейд отличается от рекомендованного: напишите причину');
+  const open = Object.values(S.reqs).find((r) => r.id !== id && r.hire && nk(r.emp) === nk(f.emp) && ['На проверке', 'На доработке', 'В работе'].includes(r.status)); need(!open, 'На этого сотрудника уже есть заявка ' + (open && rno(open)));
+  const y = year(), was = id ? await getReq(t, id) : null; need(!was || ['На проверке', 'На доработке'].includes(was.status), 'Заявку уже приняли в работу: изменения вносит NavTech');
+  // A row of the HR file always gives the same id: two open windows cannot send it twice.
+  if (!was && key) need(!(await t.get('requests', key)), 'Заявка по этой строке уже создана');
+  const no = was?.no ?? await t.next('req-' + y, Object.values(S.reqs).filter((r) => r.year === y).reduce((m, r) => Math.max(m, r.no || 0), 0));
+  const emp = f.emp.trim().replace(/\s+/g, ' '), mail = f.empMail.trim().toLowerCase(), r: Req = { ...(was || { id: key || uid(), v: 2, no, year: y, created: today(), creator: t.me.email, author: t.me.name, exc: '', lines: [], log: [] }), src: 'hr', status: 'На проверке', note: '',
+    emp, pos: f.pos, dept: f.dept, dir: f.dir, head: f.head, empMail: mail, kind: 'Новый сотрудник', due: f.due, extra: f.note.trim(), why: 'Новый сотрудник: ' + f.pos + ', ' + f.dept + '. Выход ' + fd(f.due) + (f.order?.trim() ? '. Приказ № ' + f.order.trim() + (f.orderDate ? ' от ' + fd(f.orderDate) : '') : ''), need: [...new Set(plan.lines.map((l) => l.type))], grade: f.grade, gradeWhy: best && best !== f.grade ? f.gradeWhy.trim() : '', hire: { note: f.note.trim(), lines: plan.lines, rest: plan.rest, order: f.order?.trim() || '', orderDate: f.orderDate || '' } } as Req;
+  // A corrected offer corrects the same row of the staff list; a new one takes a vacant row or adds one.
+  const mine = was?.hire?.staff ? await t.get<Person>('staff', was.hire.staff) : undefined, ours = mine && nk(mine.name) === nk(was!.emp) ? mine : undefined, twin = Object.values(S.staff).find((p) => p.id !== ours?.id && nk(p.name) === nk(emp));
+  need(!(ours && twin), 'Такой сотрудник уже есть: ' + twin?.name);
+  if (!twin) {
+    const v = ours ? undefined : vacancy(f.pos, f.dept), row = v && await t.get<Person>('staff', v.id), base = ours || (row && !row.name ? row : undefined), key = base?.id || 's' + uid();
+    t.put('staff', key, { ...(base || {}), id: key, name: emp, pos: f.pos, dept: f.dept, dir: f.dir || base?.dir || '', mail, hired: f.due }); r.hire!.staff = key; if (!ours) t.note('Сотрудники', emp + ': новый сотрудник, выход ' + fd(f.due));
+  }
+  say(t, r, was ? 'Данные от HR изменены' : 'Заявка создана автоматически из данных HR, грейд ' + f.grade); t.put('requests', r.id, r); t.note('Заявка', (was ? 'Изменена заявка ' : 'Создана из данных HR заявка ') + rno(r) + ': ' + emp, r.id);
+  return r;
+}
+export async function decideReq(t: T, id: string, to: 'На доработке' | 'Отклонена' | 'Отозвана' | 'На проверке', why = '') {
+  const r = await getReq(t, id);
+  if (to !== 'На проверке') { need(to === 'Отозвана' || why.trim(), 'Напишите причину'); need(['На проверке', 'На доработке', 'В работе'].includes(r.status), 'Заявка уже ' + r.status.toLowerCase()); }
+  else need(r.status === 'Отклонена' || r.status === 'Отозвана', 'Заявка уже ' + r.status.toLowerCase());
+  need(!r.lines.some((l) => l.asset || l.pur), 'По заявке есть резерв или закупка: сначала снимите резерв и отмените закупку');
+  r.status = to; r.note = why.trim();
+  if (to !== 'На проверке') { r.lines = []; r.exc = ''; }
+  say(t, r, { 'На доработке': 'Возвращена на доработку', 'Отклонена': 'Отклонена', 'Отозвана': 'Отозвана автором', 'На проверке': 'Снова открыта' }[to] + (why.trim() ? ': ' + why.trim() : ''));
+  t.put('requests', id, r); t.note('Заявка', rno(r) + ': ' + to.toLowerCase(), id);
+}
+
+export const newLine = (x: Partial<Line>): Line => ({ id: uid(), type: '', spec: '', st: 'Проверка', hist: [], ...x });
+/** Positions for the grade: what the head asked for, described by the grade; the grade's extras only when asked. */
+export function linesFor(needs: string[], gradeId?: string): Line[] {
+  const g = gradeOf(gradeId), out: Line[] = [];
+  for (const n of needs) {
+    const i = g?.items.find((z) => norm(n).split(' / ').some((p) => norm(z.type).startsWith(p) || p.startsWith(norm(z.type))));
+    out.push(newLine({ type: i?.type || n.split(' / ')[0], spec: i?.spec || '', min: i?.min || {}, price: i?.price, cur: i?.cur }));
+  }
+  return out;
+}
+/** NavTech accepts the need: grade and positions are fixed, work starts. */
+export async function acceptReq(t: T, id: string, x: { grade: string; suggested?: string; why?: string; lines: Line[] }) {
+  const r = await getReq(t, id);
+  need(r.status === 'На проверке' || r.status === 'В работе', 'Заявку уже обработали: ' + r.status.toLowerCase());
+  need(x.lines.length && x.lines.every((l) => l.type.trim()), 'Добавьте хотя бы одну позицию');
+  const odd = !!x.suggested && x.suggested !== x.grade;
+  need(!odd || x.why?.trim(), 'Грейд отличается от рекомендованного: напишите причину');
+  // Positions already reserved or being bought are kept as they are now, whatever the form had.
+  const busy = r.lines.filter((l) => l.st !== 'Проверка'), ids = new Set(busy.map((l) => l.id));
+  r.lines = [...busy, ...x.lines.filter((l) => !ids.has(l.id)).map((l) => ({ ...l, st: 'Проверка' as const, asset: undefined, pur: undefined, hist: l.hist?.length ? l.hist : [[t.now, 'Позиция добавлена', t.me.name] as Line['hist'][0]] }))];
+  const admin = roleCan(t.me.role, 'exc'), first = r.status === 'На проверке';
+  r.gradeWhy = x.why?.trim() || '';
+  if (r.grade !== x.grade || first) { r.exc = odd ? (admin ? 'ok' : 'wait') : ''; r.excWhy = odd ? r.gradeWhy : ''; }
+  r.grade = x.grade; r.status = 'В работе'; r.note = '';
+  say(t, r, (first ? 'Принята в работу' : 'Состав изменён') + (x.grade ? ', грейд ' + x.grade : '') + (r.exc === 'wait' ? ' (исключение, ждёт администратора)' : ''));
+  t.put('requests', id, r); t.note('Заявка', rno(r) + (first ? ' принята в работу' : ': изменён состав'), id);
+}
+export async function confirmExc(t: T, id: string) {
+  const r = await getReq(t, id); need(r.exc === 'wait', 'Исключение уже рассмотрено'); r.exc = 'ok';
+  say(t, r, 'Исключение из грейда утверждено'); t.put('requests', id, r); t.note('Заявка', rno(r) + ': исключение из грейда утверждено', id);
+}
+export const notWaiting = (r: Req) => need(r.exc !== 'wait', 'Сначала администратор должен утвердить исключение из грейда');
+
+/* ---------- reservation ---------- */
+export async function reserve(t: T, id: string, picks: { line: string; asset: string; why?: string }[]) {
+  need(picks.length, 'Выберите оборудование');
+  const r = await getReq(t, id); isWork(r); notWaiting(r);
+  for (const p of picks) {
+    const l = r.lines.find((z) => z.id === p.line); need(l, 'Позиции больше нет в заявке'); need(l!.st === 'Проверка', l!.type + ': позиция уже закрыта (' + l!.st.toLowerCase() + ')');
+    const a = await getAsset(t, p.asset);
+    need(a.status === FREE && !a.res, a.inv + ' уже занято: ' + a.status.toLowerCase() + '. Выберите другую единицу');
+    need(!a.chk, a.inv + ' вернули на склад, но ещё не проверили');
+    const f = fit(l!, a); need(f.type, a.inv + ' — другой тип оборудования'); need(!f.low.length || p.why?.trim(), a.inv + ' ниже требований (' + f.low.join(', ') + '): напишите причину');
+    Object.assign(a, { status: RES, res: id, req: id, reqNo: rno(r), since: today() });
+    a.hist.push({ d: today(), a: 'Резерв', txt: 'для ' + r.emp + ', заявка ' + rno(r), by: t.me.name }); t.put('assets', a.id, a);
+    Object.assign(l!, { asset: a.id, inv: a.inv, name: aName(a), why: p.why?.trim() || undefined }); step(t, l!, RES as Line['st'], 'Зарезервировано со склада: ' + a.inv);
+    say(t, r, l!.type + ': зарезервировано ' + a.inv); t.note('Резерв', a.inv + ' для заявки ' + rno(r), id);
+  }
+  t.put('requests', id, r);
+}
+export async function unreserve(t: T, id: string, line: string) {
+  const r = await getReq(t, id), l = r.lines.find((z) => z.id === line);
+  need(l && ['Зарезервировано', 'Готово к выдаче'].includes(l.st) && l.asset, 'Резерв уже снят');
+  const a = await getAsset(t, l!.asset!);
+  need(a.res === id, 'Единица больше не числится за этой заявкой');
+  Object.assign(a, { status: FREE, res: '', req: '', reqNo: '', since: today() });
+  a.hist.push({ d: today(), a: 'Резерв снят', txt: 'заявка ' + rno(r), by: t.me.name }); t.put('assets', a.id, a);
+  for (const k of ['asset', 'inv', 'name', 'why', 'pur'] as const) delete l![k];
+  step(t, l!, 'Проверка', 'Резерв снят: ' + a.inv); say(t, r, l!.type + ': резерв снят, ' + a.inv); t.put('requests', id, r); t.note('Резерв снят', a.inv + ', заявка ' + rno(r), id);
+}
+
+/* ---------- workplace and hand-over ---------- */
+export async function savePrep(t: T, id: string, x: StageData, ready: boolean) {
+  const r = await getReq(t, id); isWork(r);
+  r.prep = { ...x, date: x.date || today() };
+  if (ready) { const L = r.lines.filter((l) => l.st === RES); need(L.length, 'Нет зарезервированного оборудования'); for (const l of L) step(t, l, 'Готово к выдаче', 'Подготовлено'); say(t, r, 'Рабочее место подготовлено: ' + L.map((l) => l.inv).join(', ')); }
+  t.put('requests', id, r); t.note('Подготовка', rno(r) + (ready ? ': готово к выдаче' : ': чек-лист сохранён'), id);
+}
+export async function issue(t: T, id: string, x: { date: string; giver: string; signed: boolean }) {
+  const r = await getReq(t, id); isWork(r);
+  const L = r.lines.filter((l) => l.st === 'Готово к выдаче'); need(L.length, 'Нет оборудования, готового к выдаче'); need(x.date, 'Укажите дату');
+  for (const l of L) {
+    const a = await getAsset(t, l.asset!); need(a.res === id, (l.inv || '') + ' больше не числится за заявкой');
+    Object.assign(a, { status: x.signed ? USE : OUT, res: '', holder: r.emp, hmail: r.empMail || '', pos: r.pos, dept: r.dept, since: x.date });
+    a.hist.push({ d: x.date, a: ISSUE, txt: r.emp + ', акт АПП-' + rno(r), by: t.me.name }); t.put('assets', a.id, a);
+    step(t, l, 'Выдано', 'Выдано: ' + r.emp);
+  }
+  r.issue = { date: x.date, giver: x.giver, emp: r.emp, pos: r.pos, dept: r.dept, ok: x.signed };
+  if (r.lines.every((l) => l.st === 'Выдано' || l.st === 'Возвращено')) r.status = 'В эксплуатации';
+  say(t, r, 'Выдано сотруднику: ' + L.map((l) => l.inv).join(', ')); t.put('requests', id, r); t.note('Выдача', L.map((l) => l.inv).join(', ') + ' → ' + r.emp, id);
+}
+/** The employee has signed the act. */
+export async function signed(t: T, ids: string[]) {
+  for (const i of ids) { const a = await getAsset(t, i); need(a.status === OUT, a.inv + ': ' + a.status.toLowerCase()); a.status = USE; a.hist.push({ d: today(), a: 'Акт подписан', txt: a.holder, by: t.me.name }); t.put('assets', i, a); t.note('Акт подписан', a.inv + ', ' + a.holder); }
+}
+
+/* ---------- stock movements ---------- */
+export type MoveForm = Omit<Move, 'no' | 'from' | 'with' | 'by'>;
+export const CHECKED = 'Проверка на складе', BROKEN = 'Признано неисправным';
+/** What can be done with a unit in each status. */
+export const NEXT: Record<string, string[]> = { [FREE]: [ISSUE, MOVES[2], BROKEN, MOVES[4]], [RES]: [], [OUT]: [MOVES[0], MOVES[1], MOVES[2], MOVES[4]], [USE]: [MOVES[0], MOVES[1], MOVES[2], MOVES[4]], [FIX]: [MOVES[3], MOVES[0], BROKEN, MOVES[4]], [BAD]: [MOVES[2], CHECKED, MOVES[4]], [OFF]: [] };
+
+/** One movement of one or several units under one act; requests whose equipment is all back are closed. */
+export async function move(t: T, ids: string[], m: MoveForm) {
+  need(ids.length, 'Отметьте оборудование'); need(m.d, 'Укажите дату');
+  const to = m.a === ISSUE || m.a === MOVES[1]; need(!to || m.emp?.trim(), 'Укажите, кому передаётся оборудование');
+  const L: Asset[] = []; for (const i of ids) L.push(await getAsset(t, i));
+  const no = L[0].inv + '/' + ((L[0].hist || []).length + 1), R = new Map<string, Req>();
+  for (const a of L) {
+    need(!a.res, a.inv + ' зарезервировано по заявке ' + (a.reqNo || '') + ': выдавайте по ней или снимите резерв');
+    need((a.chk ? [CHECKED, BROKEN, MOVES[2], MOVES[4]] : NEXT[a.status] || []).includes(m.a), a.inv + ': операция невозможна, сейчас «' + a.status + '»' + (a.chk ? ', ждёт проверки' : ''));
+    const v: Move = { ...m, no, by: t.me.name, from: { holder: a.holder, pos: a.pos, dept: a.dept, status: a.status }, ...(L.length > 1 ? { with: ids } : {}) };
+    const back = () => Object.assign(a, { holder: '', hmail: '', pos: '', dept: '' });
+    if (m.a === MOVES[0]) { back(); a.status = FREE; a.chk = true; }
+    else if (to) { Object.assign(a, { status: OUT, holder: m.emp, hmail: mailOf(m.emp), pos: m.pos || '', dept: m.dept || '' }); if (m.a === ISSUE) { a.req = ''; a.reqNo = ''; } }
+    else if (m.a === MOVES[2]) { a.status = FIX; a.chk = false; }
+    else if (m.a === MOVES[3]) a.status = a.holder ? USE : FREE;
+    else if (m.a === CHECKED) { a.status = FREE; a.chk = false; if (m.state) a.cond = 'Used'; }
+    else if (m.a === BROKEN) { a.status = BAD; a.chk = false; }
+    else if (m.a === MOVES[4]) { back(); a.status = OFF; a.chk = false; }
+    a.since = m.d; a.hist = [...(a.hist || []), v];
+    if ([MOVES[0], MOVES[1], MOVES[4]].includes(m.a) && a.req) {
+      const r = R.get(a.req) || (await t.get<Req>('requests', a.req)); if (r && r.v === 2) { R.set(a.req, r); const l = r.lines.find((z) => z.asset === a.id && z.st === 'Выдано'); if (l) step(t, l, 'Возвращено', m.a + ': ' + a.inv); }
+      a.req = ''; a.reqNo = '';
+    }
+    t.put('assets', a.id, a); t.note(m.a, a.inv + (m.emp ? ' → ' + m.emp : '') + (m.why ? ' (' + m.why + ')' : ''));
+  }
+  for (const r of R.values()) {
+    if (r.status === 'В эксплуатации' && r.lines.every((l) => l.st === 'Возвращено')) { r.status = 'Закрыта'; say(t, r, 'Закрыта: у сотрудника больше нет оборудования по заявке'); }
+    t.put('requests', r.id, r);
+  }
+  return L[0];
+}
+const mailOf = (name?: string) => { const k = nk(name); return (Object.values(S.staff).find((p) => p.name && nk(p.name) === k)?.mail || '').toLowerCase(); };
+
+const NO_SN = /^(б\/?н|нет|[-—]+)?$/i;
+/** Asset that already has this serial number. */
+export const snOwner = (sn: string, except?: string) => (NO_SN.test(String(sn).trim()) ? undefined : Object.values(S.assets).find((a) => a.id !== except && norm(a.sn) === norm(sn)));
+export function checkSn(L: string[], except?: string) {
+  const seen = new Set<string>();
+  for (const s of L) { if (NO_SN.test(String(s).trim())) continue; const k = norm(s), o = snOwner(s, except); need(!seen.has(k), 'Серийный номер ' + s + ' указан дважды'); need(!o, 'Серийный номер ' + s + ' уже есть в реестре: ' + o?.inv); seen.add(k); }
+}
+export async function newInv(t: T, n: number): Promise<string[]> {
+  const y = year(), p = (S.org.prefix || 'IT') + '-' + y + '-', top = Object.values(S.assets).reduce((m, a) => (a.inv?.startsWith(p) ? Math.max(m, parseInt(a.inv.slice(p.length)) || 0) : m), 0);
+  const from = await t.next('inv-' + y, top, n);
+  return Array.from({ length: n }, (_, i) => p + String(from + i).padStart(4, '0'));
+}
+/** Equipment that was bought before or outside a request: goes to the register at once. */
+export async function addAssets(t: T, v: Partial<Asset>, sns: string[]): Promise<string[]> {
+  need(v.type?.trim(), 'Укажите тип оборудования'); checkSn(sns);
+  const L = sns.length ? sns : [''], inv = await newInv(t, L.length);
+  L.forEach((sn, i) => {
+    const a: Asset = { id: uid(), inv: inv[i], type: '', vendor: '', model: '', params: '', cond: 'Новый', ...v, sn, status: FREE, res: '', chk: false, holder: '', hmail: '', pos: '', dept: '', since: v.acc, hist: [{ d: v.acc || today(), a: 'Постановка на учёт', txt: 'Внесено вручную', by: t.me.name }] };
+    a.name = aName(a); t.put('assets', a.id, a);
+  });
+  t.note('Постановка на учёт', inv.join(', ')); return inv;
+}
+export async function editAsset(t: T, id: string, v: Partial<Asset>) {
+  need(v.type?.trim(), 'Укажите тип оборудования'); if (v.sn) checkSn([v.sn], id);
+  const a = await getAsset(t, id), was = ['type', 'vendor', 'model', 'params', 'cond', 'sn', 'war', 'cost', 'cur', 'loc', 'mol'].filter((k) => v[k as keyof Asset] !== undefined && String((a as any)[k] ?? '') !== String(v[k as keyof Asset] ?? ''));
+  need(was.length, 'Изменений нет'); Object.assign(a, v); a.name = aName(a);
+  t.put('assets', id, a); t.note('Карточка', a.inv + ': изменено (' + was.length + ')');
+}
+export async function delAsset(t: T, id: string) {
+  const a = await getAsset(t, id); need(a.status === FREE && !a.res, 'Удалить можно только свободную единицу. Используйте списание');
+  need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); t.del('assets', id); t.note('Удаление', a.inv + ' ' + aName(a));
+}
+export async function delReq(t: T, id: string) {
+  const r = await getReq(t, id);
+  need(!r.lines.some((l) => l.asset && l.st !== 'Возвращено') && !r.lines.some((l) => l.pur), 'У заявки есть оборудование или закупка: удалять её нельзя, история должна сохраниться');
+  t.del('requests', id); t.note('Удаление', 'Заявка ' + rno(r) + ', ' + r.emp);
+}
+
+/* ---------- receiving a purchase puts units straight into the reserve of the request ---------- */
+export interface Unit { line: string; type: string; vendor: string; model: string; params: string; sn: string; cond: string; cost: number }
+export async function unitsIn(t: T, p: Purchase, r: Req, units: Unit[], x: { date: string; loc: string; mol: string; war?: number; cur: string }): Promise<string[]> {
+  checkSn(units.map((u) => u.sn)); const inv = await newInv(t, units.length), out: string[] = [];
+  units.forEach((u, i) => {
+    const l = r.lines.find((z) => z.id === u.line)!;
+    const a: Asset = { id: uid(), inv: inv[i], type: u.type, vendor: u.vendor, model: u.model, params: u.params, cond: u.cond || 'Новый', sn: u.sn, cost: u.cost, cur: x.cur, req: r.id, reqNo: rno(r), pur: p.id, acc: x.date, war: x.war ? addMonths(x.date, x.war) : '', status: RES, res: r.id, chk: false, holder: '', hmail: '', pos: '', dept: '', loc: x.loc, mol: x.mol, since: x.date,
+      hist: [{ d: x.date, a: 'Постановка на учёт', txt: 'Закупка ' + p.no + ', от ' + fd(x.date), by: t.me.name }, { d: x.date, a: 'Резерв', txt: 'для ' + r.emp + ', заявка ' + rno(r), by: t.me.name }] };
+    a.name = aName(a); t.put('assets', a.id, a); out.push(a.id);
+    Object.assign(l, { asset: a.id, inv: a.inv, name: a.name }); step(t, l, RES as Line['st'], 'Получено и поставлено на учёт: ' + a.inv);
+  });
+  return out;
+}
+
+/* ---------- staff ---------- */
+export async function savePerson(t: T, id: string, v: Partial<Person>, rename?: { assets: string[]; reqs: string[] }) {
+  const was = await t.get<Person>('staff', id), p = { ...(was || {}), ...v, id } as Person; p.mail = (p.mail || '').toLowerCase();
+  if (rename) {
+    need(roleCan(t.me.role, 'stock') || !rename.assets.length, 'За сотрудником числится оборудование: исправить ФИО или почту может NavTech');
+    for (const i of rename.assets) { const a = await getAsset(t, i); a.holder = p.name!; a.hmail = p.mail; t.put('assets', i, a); }
+    for (const i of rename.reqs) { const r = await getReq(t, i); r.emp = p.name!; r.empMail = p.mail; if (r.issue?.emp) r.issue.emp = p.name; t.put('requests', i, r); }
+    t.note('Сотрудники', (was?.name || '') + ' → ' + p.name);
+  }
+  t.put('staff', id, p);
+}

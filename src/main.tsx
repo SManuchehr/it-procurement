@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { attachDb, loadLocal, setMode, toast } from './lib/store';
+import { setMode, toast, openLocal } from './lib/store';
 import { connectFirebase, type FbConfig } from './lib/firebase';
 import { PAPERCSS } from './lib/docs';
 import './tailwind.css';
@@ -16,10 +16,10 @@ addEventListener('unhandledrejection', (e) => toast('Ошибка в прило�
 
 // `npm run dev:local` ignores config.js and keeps data in this browser (for testing without sign-in).
 const cfg = window.FB && window.FB.apiKey && !import.meta.env.VITE_LOCAL ? window.FB : null;
-if (!cfg) { loadLocal(); setMode('Данные хранятся в этом браузере'); }
+if (!cfg) openLocal();
 else {
   setMode('Подключение…');
-  connectFirebase(cfg).then(attachDb).catch((e) => setMode('Общая база недоступна: ' + (e.message || e)));
+  try { connectFirebase(cfg); } catch (e: any) { setMode('Общая база недоступна: ' + (e.message || e)); }
 }
 
 createRoot(document.getElementById('root')!).render(<App firebase={!!cfg} />);

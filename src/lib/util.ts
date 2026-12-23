@@ -77,3 +77,14 @@ export const nk = (x: unknown) => norm(x).split(' ').slice(0, 2).join(' ');
 export const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_');
 
 export const csvCell = (v: unknown) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+
+/** Date in any common form (ISO, Excel serial, dd.mm.yyyy) to ISO. */
+export function isoDate(v: unknown): string {
+  const t = String(v || '').trim();
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return t.slice(0, 10);
+  if (/^\d{5}(\.\d+)?$/.test(t)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(+t) * 864e5).toISOString().slice(0, 10);
+  m = t.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})/);
+  if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+  return '';
+}

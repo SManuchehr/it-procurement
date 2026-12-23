@@ -7,7 +7,7 @@ import { kpAnalyze, kpNum } from './kp';
 import { download } from './docs';
 import { LOGO_B64 } from './logo';
 import { fd, money, safeName, today } from './util';
-import { ISSUE, MOVEDOC, MOVES, ST, type Asset, type Move, type Req, type StageData } from './model';
+import { ISSUE, MOVEDOC, MOVES, ST, type Asset, type Move, type OldReq, type StageData } from './model';
 
 export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export interface TplDoc { id: string; t: string; n?: number; mv?: string }
@@ -18,7 +18,7 @@ export const mvId = (m: string) => (m === ISSUE ? 's10' : 'mv' + (MOVES.indexOf(
 const eqRow = (a: Partial<Asset> & StageData, i: number) => ({ '№': i + 1, 'Инв_номер': a.inv || '', 'Тип': a.type || a.name || '', 'Производитель': a.vendor || '', 'Модель': a.model || '', 'Параметры': a.params || '', 'Серийный_номер': a.sn || '', 'Состояние': a.cond || '', 'Стоимость': a.cost ? money(a.cost) : '' });
 function baseData() { const o = org(); return { 'Организация': o.name, 'Город': o.city, 'Директор': o.dir, 'IT_специалист': o.it, 'Бухгалтер': o.acc, 'Закупки': o.proc, 'HR': o.hr, 'Финансы': o.fin, 'Валюта': o.cur, 'Сегодня': fd(today()) }; }
 
-export function reqData(r: Req, n: number, x: StageData) {
+export function reqData(r: OldReq, n: number, x: StageData) {
   const D = (m: number) => (m === n ? x : d(r, m)), a = D(1), L = reqAssets(r), z = ST[n - 1];
   const eq: StageData[] = n === 7 || (n === 8 && !L.length) ? D(7).units || [] : L;
   return Object.assign(baseData(), {
@@ -29,7 +29,7 @@ export function reqData(r: Req, n: number, x: StageData) {
     'Имя_компьютера': D(9).host || '', 'Учётная_запись': D(9).login || '', 'Исполнитель': D(9).eng || '',
     'Оборудование': eq.map(eqRow),
     'Позиции': (D(3).items || []).map((i: StageData, k: number) => ({ '№': k + 1, 'Наименование': i.name || '', 'Характеристики': i.spec || '', 'Кол': i.qty || 1, 'Цена': money(i.price), 'Сумма': money((Number(i.qty) || 1) * (Number(i.price) || 0)) })),
-    'Предложения': (D(4).offers || []).filter((o: StageData) => o.sup).map((o: StageData) => ({ 'Поставщик': o.sup, 'Сумма': money(kpNum(o.sum)), 'Срок': o.days || '', 'Гарантия': o.war || '', 'Оплата': o.pay || '', 'Балл': kpAnalyze(r, D(4).offers).L.find((z) => z.sup === o.sup)?.score ?? '', 'Примечание': o.note || '', 'Выбран': o.sup === D(4).pick ? '✔' : '' })),
+    'Предложения': (D(4).offers || []).filter((o: StageData) => o.sup).map((o: StageData) => ({ 'Поставщик': o.sup, 'Сумма': money(kpNum(o.sum)), 'Срок': o.days || '', 'Гарантия': o.war || '', 'Оплата': o.pay || '', 'Балл': o.score ?? kpAnalyze(r, D(4).offers).L.find((z) => z.sup === o.sup)?.score ?? '', 'Примечание': o.note || '', 'Выбран': o.sup === D(4).pick ? '✔' : '' })),
     'Чек_лист': (ST[8].f[2][3] as string[]).map((c) => ({ 'Операция': c, 'Отметка': (D(9).chk || []).includes(c) ? '✔' : '—' })),
   });
 }

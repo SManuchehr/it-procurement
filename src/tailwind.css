@@ -93,6 +93,7 @@
   input[type=checkbox], input[type=radio] { @apply min-h-0; }
   :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible { @apply outline-2 outline-offset-2 outline-acc; }
   :is(input, select, textarea):focus-visible { @apply outline-offset-0; }
+  :is(input, select, textarea):user-invalid { @apply border-bad; }
 
   /* Fingers need bigger targets; 16px keeps iOS from zooming into fields. */
   @media (pointer: coarse) {

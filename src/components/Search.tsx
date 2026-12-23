@@ -1,27 +1,31 @@
 // Quick search over requests, equipment and staff: Ctrl+K or the field in the side menu.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Search as Icon } from 'lucide-react';
 import { S } from '../lib/store';
-import { d, rno, stageShort } from '../lib/logic';
+import { rno } from '../lib/logic';
+import { can } from '../lib/roles';
+import { offerOf } from './Purchases';
 import { match } from '../lib/util';
-import { aName } from '../lib/model';
+import { aName, PST } from '../lib/model';
+import { AssetTag, NowTag, PurTag } from './bits';
 import { cx } from '../ui';
 import { go, mayLeave } from './nav';
 import { openMove } from './MoveDialog';
 import { showPerson } from './Staff';
 
-interface Hit { k: string; group: string; main: string; sub: string; run: () => void }
+interface Hit { k: string; group: string; main: string; sub: ReactNode; run: () => void }
 
 function find(raw: string): Hit[] {
   if (!raw.trim()) return [];
   const has = (...x: unknown[]) => match(raw, ...x);
-  const R = Object.values(S.reqs).filter((r) => has(rno(r), d(r, 1).emp, d(r, 1).dept, d(r, 1).pos)).slice(0, 6)
-    .map((r) => ({ k: 'r' + r.id, group: 'Заявки', main: '№ ' + rno(r) + ' · ' + (d(r, 1).emp || 'без сотрудника'), sub: r.status === 'В работе' ? 'этап ' + r.stage + ', ' + stageShort(r) : r.status, run: () => go('z-' + r.id) }));
+  const R = Object.values(S.reqs).filter((r) => has(rno(r), r.emp, r.dept, r.pos)).slice(0, 6)
+    .map((r) => ({ k: 'r' + r.id, group: 'Заявки', main: '№ ' + rno(r) + ' · ' + (r.emp || 'без сотрудника'), sub: <NowTag r={r} />, run: () => go('z-' + r.id) }));
   const A = Object.values(S.assets).filter((a) => has(a.inv, a.sn, aName(a), a.params, a.holder, a.dept)).slice(0, 6)
-    .map((a) => ({ k: 'a' + a.id, group: 'Оборудование', main: a.inv + ' · ' + aName(a), sub: a.holder || a.status, run: () => openMove(a.id) }));
+    .map((a) => ({ k: 'a' + a.id, group: 'Оборудование', main: a.inv + ' · ' + aName(a), sub: a.holder || <AssetTag a={a} />, run: () => openMove(a.id) }));
   const P = Object.values(S.staff).filter((p) => p.name && has(p.name, p.pos, p.posTj)).slice(0, 6)
     .map((p) => ({ k: 'p' + p.id, group: 'Сотрудники', main: p.name!, sub: p.pos || '', run: () => { showPerson(p.id); go('shtat'); } }));
-  return [...R, ...A, ...P];
+  const Z = can('commerce') ? Object.values(S.purs).filter((p) => has(p.no, p.emp, offerOf(p)?.sup)).slice(0, 6).map((p) => ({ k: 'z' + p.id, group: 'Закупки', main: p.no + ' · ' + (offerOf(p)?.sup || p.emp), sub: <PurTag st={p.status} />, run: () => go('p-' + p.id) })) : [];
+  return [...R, ...Z, ...A, ...P];
 }
 
 export function Search({ onClose }: { onClose: () => void }) {
@@ -34,7 +38,7 @@ export function Search({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-10 bg-[rgb(12_17_34/.5)] px-4 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label="Поиск" className="mx-auto max-w-[620px] overflow-hidden rounded-xl bg-card shadow-pop">
         <div className="flex items-center gap-2.5 border-b border-b-rule px-4 text-mute"><Icon size={18} />
-          <input ref={inp} className="min-h-13 border-0 bg-transparent px-0 text-base outline-none!" value={q} placeholder="Номер, сотрудник, модель, S/N" aria-label="Поиск по системе" role="combobox" aria-expanded={hits.length > 0} aria-controls="srch" aria-activedescendant={hits[i] ? 's-' + hits[i].k : undefined}
+          <input ref={inp} className="min-h-13 border-0 bg-transparent px-0 text-base outline-none!" value={q} placeholder="Номер, сотрудник, модель, S/N, поставщик" aria-label="Поиск по системе" role="combobox" aria-expanded={hits.length > 0} aria-controls="srch" aria-activedescendant={hits[i] ? 's-' + hits[i].k : undefined}
             onChange={(e) => { setQ(e.target.value); setI(0); }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') { e.stopPropagation(); onClose(); }

@@ -1,10 +1,12 @@
 // Small shared pieces: status tags, inventory tag, filter chips, decision buttons, menu, side drawer, two-click confirm.
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { MoreHorizontal, Search as Loupe, X } from 'lucide-react';
+import { Check, MoreHorizontal, Search as Loupe, X } from 'lucide-react';
 import { daysTo } from '../lib/util';
 import { S, toast } from '../lib/store';
-import type { Asset, Req } from '../lib/model';
-import { btn, cx } from '../ui';
+import { BAD, FIX, OFF, OUT, PST, RES, USE, type Asset, type LineSt, type PurSt, type Req } from '../lib/model';
+import { isOpen, PHASE, phase } from '../lib/logic';
+import { sure } from './Sure';
+import { btn, cx, lbl } from '../ui';
 
 const TAG = 'inline-block rounded-md px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap ';
 export const tag = {
@@ -13,21 +15,66 @@ export const tag = {
 };
 
 export function ReqTag({ r }: { r: Req }) {
-  const c = r.status === 'Отклонена' ? tag.red : r.status === 'Закрыта' ? tag.dim : r.status === 'В эксплуатации' ? tag.ok : tag.sel;
+  const c = r.status === 'Отклонена' ? tag.red : r.status === 'Закрыта' || r.status === 'Отозвана' ? tag.dim : r.status === 'В эксплуатации' ? tag.ok : r.status === 'В работе' ? tag.sel : tag.wait;
   return <span className={c}>{r.status}</span>;
 }
-
-export function AssetTag({ a }: { a: Asset }) {
-  const c = a.status === 'Списан' ? tag.dim : a.status === 'В ремонте' ? tag.wait : a.status === 'Выдан' ? tag.ok : tag.plain;
-  return <span className={c}>{a.status}</span>;
+/** What happens to a request now: the next step while it is open, the outcome afterwards. Amber waits for a decision, blue is in progress, green is done. */
+export function NowTag({ r }: { r: Req }) {
+  if (!isOpen(r)) return <ReqTag r={r} />;
+  const p = phase(r);
+  return <span className={['check', 'back', 'exc', 'finance'].includes(p) ? tag.wait : p === 'use' ? tag.ok : tag.sel}>{PHASE[p][0]}</span>;
 }
+export function AssetTag({ a }: { a: Asset }) {
+  const c = a.status === OFF ? tag.dim : a.status === BAD ? tag.red : a.status === FIX || a.chk ? tag.wait : a.status === OUT || a.status === USE ? tag.ok : a.status === RES ? tag.sel : tag.plain;
+  return <span className={c}>{a.status}{a.chk && ', ждёт проверки'}</span>;
+}
+export function LineTag({ st }: { st: LineSt }) {
+  const c = st === 'Выдано' ? tag.ok : st === 'Возвращено' ? tag.dim : st === 'Проверка' || st === 'На утверждении' ? tag.wait : tag.sel;
+  return <span className={c}>{st === 'Проверка' ? 'Нужно подобрать' : st}</span>;
+}
+export function PurTag({ st }: { st: PurSt }) {
+  const c = st === 'received' ? tag.ok : st === 'cancelled' ? tag.dim : st === 'rejected' ? tag.red : st === 'approval' ? tag.wait : tag.sel;
+  return <span className={c}>{PST[st]}</span>;
+}
+/** Steps already passed, the present one and those ahead. */
+export function Way({ list, at, label, end }: { list: string[]; at: number; label: string; end?: boolean }) {
+  return (
+    <ol className="m-0 mb-4 grid list-none auto-cols-fr grid-flow-col rounded-xl border border-rule bg-card p-0 py-3 max-sm:px-1" aria-label={label}>
+      {list.map((t, i) => {
+        const done = i < at || (end && i === at), now = i === at && !end;
+        return (
+          <li key={t} aria-current={now ? 'step' : undefined} className="relative flex flex-col items-center gap-1 text-center">
+            {i > 0 && <span aria-hidden="true" className={cx('absolute top-3 right-[calc(50%+16px)] left-[calc(-50%+16px)] h-px', i <= at ? 'bg-ok' : 'bg-field/50')} />}
+            <span className={cx('grid size-6 place-items-center rounded-full border text-2xs font-semibold tabular-nums', done ? 'border-ok bg-okbg text-ok' : now ? 'border-acc bg-acc text-white' : 'border-field text-mute')}>{done ? <Check size={14} strokeWidth={2.5} /> : i + 1}</span>
+            <span className={cx('text-2xs leading-tight', now ? 'font-medium text-accink' : done ? 'text-ink' : 'text-mute', !now && 'max-sm:hidden')}>{t}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+/** Used share of a sum: spent, reserved, free. Says the same in words for screen readers. */
+export function Bar({ total, spent, reserved, label }: { total: number; spent: number; reserved: number; label: string }) {
+  // Over the plan the strip shows everything used, with the part beyond the plan in red.
+  const used = spent + reserved, all = Math.max(total, used), p = (n: number) => (all > 0 ? Math.max(0, Math.min(100, (n / all) * 100)) : 0);
+  return <div role="img" aria-label={label} className="relative flex h-2 overflow-hidden rounded-full bg-rule"><span className="bg-acc" style={{ width: p(spent) + '%' }} /><span className="bg-[#c98a1b]" style={{ width: p(reserved) + '%' }} />{used > total && <span className="absolute inset-y-0 right-0 border-l-2 border-l-card bg-bad" style={{ width: p(used - total) + '%' }} />}</div>;
+}
+/** Log of a request or purchase, newest first. */
+export const LogList = ({ L }: { L: [number, string, string?][] }) => (
+  <ul className="m-0 grid list-none gap-1.5 p-0">{L.slice().reverse().map(([t, m, by], i) => <li key={i} className="flex gap-3 max-sm:flex-col max-sm:gap-0"><span className="w-32 shrink-0 text-mute tabular-nums">{new Date(t).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}</span><span className="wrap-anywhere">{m}{by && <span className="block text-xs text-mute">{by}</span>}</span></li>)}</ul>
+);
+/** Mark of a field that has to be filled in. The field itself carries `required`. */
+export const Star = () => <span className="text-bad" aria-hidden="true" title="Обязательное поле"> *</span>;
+export const StarNote = () => <p className="col-span-full text-xs text-mute"><span className="text-bad">*</span> обязательные поля</p>;
+/** Label over a field. */
+export const L = ({ t, wide, req, children }: { t: string; wide?: boolean; req?: boolean; children: ReactNode }) => <label className={wide ? 'col-span-full' : undefined}><span className={lbl}>{t}{req && <Star />}</span>{children}</label>;
 
 /** Inventory number drawn as the tag stuck on the equipment. */
 export const Inv = ({ children }: { children: ReactNode }) => (
   <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-field bg-card py-px pr-2 pl-1.5 text-xs font-semibold whitespace-nowrap text-ink tabular-nums before:size-[5px] before:rounded-full before:border before:border-field before:content-['']">{children}</span>
 );
 
-export const warSoon = (a: Asset) => { const w = daysTo(a.war); return a.status !== 'Списан' && w !== null && w >= 0 && w <= 90; };
+export const warSoon = (a: Asset) => { const w = daysTo(a.war); return a.status !== OFF && w !== null && w >= 0 && w <= 90; };
 
 /** Row of filters with counters. */
 export function Chips<T extends string>({ list, value, onPick, label }: { list: [T, string, number, ('wait' | 'red')?][]; value: T; onPick: (v: T) => void; label: string }) {
@@ -53,10 +100,9 @@ export function Choice({ list, value, onPick, disabled, label }: { list: string[
   );
 }
 
-/** Button that asks for a second click before acting. */
-export function Confirm({ onConfirm, ask, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { onConfirm: () => void; ask: string; children: ReactNode }) {
-  const [sure, setSure] = useState(false);
-  return <button type="button" {...rest} onClick={(e) => { e.stopPropagation(); if (sure) { setSure(false); onConfirm(); } else setSure(true); }} onBlur={() => setSure(false)}>{sure ? ask : children}</button>;
+/** Button that opens the confirmation window before acting. */
+export function Confirm({ onConfirm, ask, text, ok, bad = true, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { onConfirm: () => unknown; ask: string; text?: ReactNode; ok: string; bad?: boolean; children: ReactNode }) {
+  return <button type="button" {...rest} onClick={(e) => { e.stopPropagation(); sure({ title: ask, text, ok, bad }, async () => { await onConfirm(); return true; }); }}>{children}</button>;
 }
 
 /** Rare actions behind a "more" button. */
@@ -72,7 +118,7 @@ export function Menu({ children, label }: { children: ReactNode; label: string }
   return (
     <div className="relative shrink-0" ref={box}>
       <button type="button" ref={b} className={cx(btn.icon, 'pointer-coarse:size-11')} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}><MoreHorizontal size={18} /></button>
-      {open && <div className="absolute top-full right-0 z-6 mt-1 grid w-max max-w-[300px] rounded-lg border border-rule bg-card p-1 shadow-pop [&_button]:justify-start [&_button]:border-transparent [&_button]:bg-transparent [&_button]:text-left [&_button:hover]:bg-soft">{children}</div>}
+      {open && <div onClickCapture={(e) => { if ((e.target as HTMLElement).closest('button')) { setOpen(false); b.current?.focus(); } }} className="absolute top-full right-0 z-6 mt-1 grid w-max max-w-[300px] rounded-lg border border-rule bg-card p-1 shadow-pop [&_button]:justify-start [&_button]:border-transparent [&_button]:bg-transparent [&_button]:text-left [&_button:hover]:bg-soft">{children}</div>}
     </div>
   );
 }
