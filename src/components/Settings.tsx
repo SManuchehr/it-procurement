@@ -12,10 +12,11 @@ import { CURS } from '../lib/money';
 import { Confirm, tag } from './bits';
 import { Access, Copies, Journal, Rights, startTab } from './Admin';
 import { ActiveDirectory } from './ActiveDirectory';
+import { Numbers } from './Numbers';
 import { leave, mayLeave } from './nav';
 import { acts, btn, cx, fileBtn, head, lbl, note, panel, stack, tbl, tblBox } from '../ui';
 
-const ORGF: [keyof Org, string][] = [['name', 'Организация'], ['city', 'Город'], ['dir', 'Руководитель (утверждает закупки, председатель комиссии)'], ['it', 'Ответственный IT-отдела'], ['proc', 'Специалист по закупкам'], ['acc', 'Бухгалтер'], ['hr', 'Специалист HR'], ['fin', 'Финансовый отдел'], ['prefix', 'Префикс инвентарного номера'], ['cur', 'Основная валюта (сравнение цен, отчёты)']];
+const ORGF: [keyof Org, string][] = [['name', 'Организация'], ['city', 'Город'], ['dir', 'Руководитель (утверждает закупки, председатель комиссии)'], ['it', 'Ответственный IT-отдела'], ['proc', 'Специалист по закупкам'], ['acc', 'Бухгалтер'], ['hr', 'Специалист HR'], ['fin', 'Финансовый отдел'], ['cur', 'Основная валюта (сравнение цен, отчёты)']];
 
 function uploadTpl(id: string, f: File) {
   if (!/\.docx$/i.test(f.name)) { toast('Нужен файл .docx (Word 2007 и новее)'); return; }
@@ -26,8 +27,8 @@ function uploadTpl(id: string, f: File) {
   }).catch(() => toast('Не удалось прочитать файл'));
 }
 
-type Tab = 'org' | 'acc' | 'ad' | 'rights' | 'tpl' | 'copy' | 'log';
-const TABS: [Tab, string, () => boolean][] = [['org', 'Организация', () => true], ['acc', 'Доступ', () => can('access')], ['rights', 'Роли и права', () => true], ['ad', 'Active Directory / LDAP', () => can('access')], ['tpl', 'Шаблоны документов', () => true], ['copy', 'Резервная копия', () => can('access')], ['log', 'Журнал', () => can('journal')]];
+type Tab = 'org' | 'num' | 'acc' | 'ad' | 'rights' | 'tpl' | 'copy' | 'log';
+const TABS: [Tab, string, () => boolean][] = [['org', 'Организация', () => true], ['num', 'Номера и QR', () => can('settings')], ['acc', 'Доступ', () => can('access')], ['rights', 'Роли и права', () => true], ['ad', 'Active Directory / LDAP', () => can('access')], ['tpl', 'Шаблоны документов', () => true], ['copy', 'Резервная копия', () => can('access')], ['log', 'Журнал', () => can('journal')]];
 let savedTab: Tab = 'org';
 
 export function Settings() {
@@ -46,7 +47,7 @@ export function Settings() {
       <nav className="flex gap-1 max-lg:flex-wrap lg:sticky lg:top-4 lg:flex-col" aria-label="Разделы настроек">{list.map(([k, l]) => <button key={k} type="button" aria-current={k === tab ? 'page' : undefined} className={cx('justify-start border-transparent px-3 text-left', k === tab ? 'bg-sel text-accink hover:bg-sel' : 'bg-transparent font-normal hover:bg-rule/50')} onClick={() => setTab(k)}>{l}</button>)}</nav>
       <div className="max-w-[980px]">
       {!adm && (tab === 'org' || tab === 'tpl') && <p className="mb-3 rounded-lg bg-waitbg px-4 py-2.5">Менять эти настройки может только администратор.</p>}
-      {tab === 'acc' ? <Access /> : tab === 'rights' ? <Rights /> : tab === 'ad' ? <ActiveDirectory /> : tab === 'copy' ? <Copies /> : tab === 'log' ? <Journal /> : null}
+      {tab === 'acc' ? <Access /> : tab === 'num' ? <Numbers /> : tab === 'rights' ? <Rights /> : tab === 'ad' ? <ActiveDirectory /> : tab === 'copy' ? <Copies /> : tab === 'log' ? <Journal /> : null}
       {tab === 'org' && <form className={panel} onSubmit={async (e) => { e.preventDefault(); const v = Object.assign(clone(S.org), Object.fromEntries(Object.entries(o).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]))); if ((await saveSetting('org', v, 'Настройки сохранены')) !== undefined) leave.dirty = false; }}>
         <h2>Организация</h2>
         <p className={cx(note, 'mt-1 mb-4')}>Эти данные подставляются в шапку и подписи всех документов.</p>

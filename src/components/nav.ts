@@ -1,9 +1,9 @@
-// Hash routing: a section name, #z-<request id> #p-<purchase id> or #i-<stocktaking id>. Unsaved changes hold every way out.
+// Hash routing: a section name, #z-<request id> #p-<purchase id>, #i-<stocktaking id> or #a-<inventory number>. Unsaved changes hold every way out.
 import { useSyncExternalStore } from 'react';
 import { toast } from '../lib/store';
 import { can, scope } from '../lib/roles';
 
-export const VIEWS = ['obzor', 'doska', 'zakupki', 'budget', 'reestr', 'inventar', 'shtat', 'otchety', 'spravochnik', 'nastroiki'] as const;
+export const VIEWS = ['obzor', 'doska', 'zakupki', 'budget', 'reestr', 'skan', 'inventar', 'shtat', 'otchety', 'spravochnik', 'nastroiki'] as const;
 /** Sections a role works with; the data itself is limited by the rules on the server. */
 export const sees = (v: string) => ({ zakupki: can('commerce'), budget: can('commerce'), reestr: scope() !== 'own', inventar: can('all'), shtat: scope() !== 'own', otchety: can('export'), spravochnik: can('all'), nastroiki: can('all') } as Record<string, boolean>)[v] ?? true;
 export const go = (h: string) => { location.hash = h; };

@@ -59,6 +59,12 @@ service cloud.firestore {
     // Каждая запись несёт номер версии: устаревшая копия не затрёт чужие изменения.
     function next() { return N().rev == O().get('rev', 0) + 1; }
     function keeps(k) { return N().get(k, null) == O().get(k, null); }
+    // Номер новой единицы заканчивается на «-год-порядковый» и взят из счётчика этой же операцией: выданный раньше не подойдёт.
+    function numbered() { return fresh(N().inv.split('-')); }
+    function fresh(p) { return p.size() > 2 && drawn(/databases/$(database)/documents/counters/$('inv-' + p[p.size() - 2]), int(p[p.size() - 1])); }
+    function drawn(c, n) { return getAfter(c).data.n >= n && (!exists(c) || get(c).data.n < n); }
+    // Сменить номер может администратор. Новый записывается в inv, где повторить его уже нельзя.
+    function renumbered() { return setup() && !exists(/databases/$(database)/documents/inv/$(N().inv)) && getAfter(/databases/$(database)/documents/inv/$(N().inv)).data.inv == N().inv; }
     // Складская операция всегда сопровождается новой записью журнала.
     function journaled() {
       return !exists(/databases/$(database)/documents/journal/$(N().op))
@@ -110,18 +116,31 @@ service cloud.firestore {
 
     match /assets/{id} {
       allow read: if staff() || myDept() || own(O().hmail);
-      allow create: if mine() && journaled() && (boss() || (stock() && N().rev == 1 && N().status in ['Свободно', 'Зарезервировано']));
+      allow create: if mine() && journaled() && (boss() || (stock() && N().rev == 1 && N().status in ['Свободно', 'Зарезервировано'] && numbered()));
       allow update: if mine() && next() && journaled() && (hasRole(['admin']) || 'status' in O())
         // Одна единица — одна заявка: занятую нельзя перехватить, свободную можно взять только исправной и проверенной.
         && (O().get('res', '') == '' || N().res in ['', O().res])
         && (N().res == '' || O().get('res', '') == N().res || !('status' in O())
             || (O().status == 'Свободно' && O().get('chk', false) != true && N().status == 'Зарезервировано'))
         && (O().get('status', '') != 'Списано' || keeps('status') || boss())
+        && (keeps('inv') || boss() || renumbered())
         && (stock() || issuing()
           || (reserving() && keeps('holder') && O().status in ['Свободно', 'Зарезервировано'] && N().status in ['Свободно', 'Зарезервировано'])
           || (hands() && keeps('res') && keeps('holder') && N().status in ['Свободно', 'Неисправно', 'В ремонте', 'В эксплуатации', 'Выдано', 'Зарезервировано']
             && (keeps('status') || O().status in ['Свободно', 'Неисправно', 'В ремонте'])));
       allow delete: if removes() && O().get('status', 'Свободно') == 'Свободно';
+    }
+
+    // Номера, занятые навсегда: прежние, назначенные вручную и номера удалённых карточек.
+    match /inv/{id} { allow read: if staff(); allow create: if mine() && N().inv == id && (setup() || removes()); }
+
+    // Заявка на ремонт: сотрудник по своему оборудованию, остальные по тому, что видят. Закрывает тот, кто ведёт ремонт.
+    match /repairs/{id} {
+      function unit() { return get(/databases/$(database)/documents/assets/$(N().asset)).data; }
+      allow read: if staff() || own(O().mail);
+      allow create: if (mine() && N().status == 'new' && N().mail == email() && N().txt is string && N().txt.size() > 0 && N().txt.size() <= 500
+          && (staff() || own(unit().hmail) || inDept(unit().dept))) || (boss() && N().restored == true);
+      allow update: if mine() && O().status == 'new' && N().status == 'done' && keeps('asset') && keeps('txt') && keeps('mail') && keeps('made') && (hands() || stock());
     }
 
     // Инвентаризация: отметки ставит склад и IT, начинает и заканчивает склад. Законченную изменить и удалить нельзя.

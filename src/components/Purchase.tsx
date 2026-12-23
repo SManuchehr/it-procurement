@@ -1,6 +1,6 @@
 // One purchase: offers side by side, the finance decision, the order and receiving. Whoever acts next sees their form first.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Download, FileText, Paperclip, Plus, Send, Undo2, Upload, X } from 'lucide-react';
+import { ArrowLeft, Check, Download, FileText, Paperclip, Plus, QrCode, Send, Undo2, Upload, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { advice, approve, cancel, changeApproved, cheapest, compare, cost, lacks, needsAgain, order, openBudgets, overGuide, receive, refuse, room, saveOffers, submit, supHistory, WEIGHTS, withdraw, zeroBudget, type Score } from '../lib/buy';
 import { forms } from '../lib/logic';
@@ -16,6 +16,7 @@ import { Bar, L, Loading, LogList, Menu, PurTag, Star, StarNote, Tabs, tag, Way 
 import { AddPhotos, PhotoRow } from './Photos';
 import { sure } from './Sure';
 import { Combo } from './Combo';
+import { openLabels } from './Labels';
 import { DocView, purItems } from './ReqDocs';
 import { leave, mayLeave } from './nav';
 import { btn, cx, empty, formGrid, lbl, note, panel, stack, tbl } from '../ui';
@@ -204,6 +205,7 @@ export function Purchase({ id }: { id: string }) {
           {p.status === 'approval' && <button type="button" onClick={() => sure({ title: 'Отозвать закупку с утверждения?', text: 'Она вернётся к вам, предложения снова можно будет менять.', rows: [['Закупка', p.no]], ok: 'Отозвать' }, () => act((t) => withdraw(t, id), 'Отозвано'))}><Undo2 size={16} />Отозвать с утверждения</button>}{p.status !== 'approval' && <button type="button" className="text-bad" onClick={() => sure({ title: 'Отменить закупку?', text: live ? 'Резерв в бюджете снимется, позиции вернутся в заявку.' : 'Позиции вернутся в заявку.', rows: [['Закупка', p.no], ['Для кого', p.emp + ', ' + p.dept]], why: 'Почему закупка отменяется', ok: 'Отменить закупку', bad: true }, (w) => act((t) => cancel(t, id, w), 'Закупка отменена'))}><X size={16} />Отменить закупку</button>}
         </Menu>}</div>
       {!dead && <Way label="Путь закупки" list={STEPS} at={AT[p.status]} end={p.status === 'received'} />}
+      {!!p.recv?.assets?.some((i) => S.assets[i]) && <button type="button" className="mb-4" onClick={() => openLabels(p.recv!.assets!.map((i) => S.assets[i]?.inv).filter(Boolean))}><QrCode size={16} />Этикетки на полученное</button>}
       <Tabs label="Закупка" value={tab} onPick={(k) => { if (mayLeave()) setTab(k); }} list={[['main', 'Закупка'], ['docs', 'Документы'], ['log', 'История']]} />
       {tab === 'docs' ? <DocView items={purItems(p)} refId={p.id} /> : tab === 'log' ? <section className={panel}><LogList L={p.log.map((z) => [z.t, z.x, z.w])} /></section> : <div className="grid gap-4">
         {p.status === 'draft' && p.log.length > 1 && /доработку/.test(p.log[p.log.length - 1].x) && <p className="rounded-lg bg-waitbg px-4 py-2.5">{p.log[p.log.length - 1].x}</p>}

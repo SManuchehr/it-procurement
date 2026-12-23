@@ -1,6 +1,6 @@
 // Shell: side menu with search, account and connection status; the current page, dialogs, toast.
 import { Component, type ReactNode, useEffect, useState } from 'react';
-import { BookOpen, ChartColumn, ClipboardCheck, ClipboardList, House, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, Search as Loupe, Settings as Gear, ShoppingCart, Sun, Users, Wallet, X } from 'lucide-react';
+import { BookOpen, ChartColumn, ClipboardCheck, ClipboardList, House, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, ScanLine, Search as Loupe, Settings as Gear, ShoppingCart, Sun, Users, Wallet, X } from 'lucide-react';
 import { watchHr } from './lib/hrfile';
 import { S, hasDb, toast, tryRole, useStore, useToast, toastState } from './lib/store';
 import { can, roleName, roles, scopeOf } from './lib/roles';
@@ -20,13 +20,15 @@ import { Reports } from './components/Reports';
 import { Dicts } from './components/Dicts';
 import { Settings } from './components/Settings';
 import { MoveDialog } from './components/MoveDialog';
+import { LabelsDialog } from './components/Labels';
+import { Scan, Unit } from './components/Unit';
 import { Sure } from './components/Sure';
 import { Search } from './components/Search';
 import { Logo } from './components/Logo';
 import { Login } from './components/Login';
 import { cx } from './ui';
 
-const MAIN = [['obzor', 'Обзор', House], ['doska', 'Заявки', ClipboardList], ['zakupki', 'Закупки', ShoppingCart], ['budget', 'Бюджет', Wallet], ['reestr', 'Реестр активов', Laptop], ['inventar', 'Инвентаризация', ClipboardCheck], ['shtat', 'Сотрудники', Users], ['otchety', 'Отчёты', ChartColumn]] as const;
+const MAIN = [['obzor', 'Обзор', House], ['doska', 'Заявки', ClipboardList], ['zakupki', 'Закупки', ShoppingCart], ['budget', 'Бюджет', Wallet], ['reestr', 'Реестр активов', Laptop], ['skan', 'Сканировать QR', ScanLine], ['inventar', 'Инвентаризация', ClipboardCheck], ['shtat', 'Сотрудники', Users], ['otchety', 'Отчёты', ChartColumn]] as const;
 const MORE = [['spravochnik', 'Справочники', BookOpen], ['nastroiki', 'Настройки', Gear]] as const;
 
 function Toast() {
@@ -86,8 +88,8 @@ export function App({ firebase }: { firebase: boolean }) {
   useStore();
   const fresh = useNewBuild(), online = useOnline() || !firebase;
   const h = useHash(), [menu, setMenu] = useState(false), [srch, setSrch] = useState(false);
-  const req = h.startsWith('z-') ? h.slice(2) : null, pur = h.startsWith('p-') && sees('zakupki') ? h.slice(2) : null, chk = h.startsWith('i-') && sees('inventar') ? h.slice(2) : null;
-  const view = req ? 'z' : pur ? 'p' : chk ? 'i' : (VIEWS as readonly string[]).includes(h) && sees(h) ? h : 'obzor';
+  const req = h.startsWith('z-') ? h.slice(2) : null, pur = h.startsWith('p-') && sees('zakupki') ? h.slice(2) : null, chk = h.startsWith('i-') && sees('inventar') ? h.slice(2) : null, unit = h.startsWith('a-') ? h : null;
+  const view = req ? 'z' : pur ? 'p' : chk ? 'i' : unit ? 'a' : (VIEWS as readonly string[]).includes(h) && sees(h) ? h : 'obzor';
   useEffect(() => { window.scrollTo(0, 0); setMenu(false); }, [h]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -100,12 +102,12 @@ export function App({ firebase }: { firebase: boolean }) {
   }, []);
 
   const hires = S.ready && can('hire'); useEffect(() => (hires ? watchHr() : undefined), [hires, S.me?.email]);
-  const title = view === 'z' ? 'Заявка' : view === 'p' ? 'Закупка' : view === 'i' ? 'Инвентаризация' : [...MAIN, ...MORE].find(([k]) => k === view)![1];
+  const title = view === 'z' ? 'Заявка' : view === 'p' ? 'Закупка' : view === 'i' ? 'Инвентаризация' : view === 'a' ? 'Оборудование' : [...MAIN, ...MORE].find(([k]) => k === view)![1];
   useEffect(() => { document.title = title + ' · IT-оборудование'; }, [title]);
   const bad = !online || /недоступна/.test(S.mode), wait = /…$/.test(S.mode) || (firebase && S.pending > 0);
   const state = !online ? 'Нет связи' + (S.pending ? ': не закрывайте вкладку, есть несохранённое' : '') : /недоступна|…$/.test(S.mode) || !firebase ? S.mode : S.pending ? 'Сохранение…' : 'Общая база подключена';
   const link = ([k, l, Ico]: (typeof MAIN)[number] | (typeof MORE)[number]) => {
-    const on = view === k || (view === 'z' && k === 'doska') || (view === 'p' && k === 'zakupki') || (view === 'i' && k === 'inventar');
+    const on = view === k || (view === 'z' && k === 'doska') || (view === 'p' && k === 'zakupki') || (view === 'i' && k === 'inventar') || (view === 'a' && k === 'skan');
     return <a key={k} href={'#' + k} aria-current={on ? 'page' : undefined} onClick={(e) => { if (!mayLeave()) e.preventDefault(); else setMenu(false); }} className={cx('flex min-h-10 items-center gap-2.5 rounded-lg px-3 no-underline focus-visible:outline-white', on ? 'bg-sidesel font-medium text-white' : 'text-sidetext hover:bg-sidehov')}><Ico size={18} />{l}</a>;
   };
 
@@ -115,7 +117,7 @@ export function App({ firebase }: { firebase: boolean }) {
         <div className="sticky top-0 z-5 hidden items-center justify-between bg-side px-2 py-1.5 text-white max-lg:flex">
           <button type="button" className="size-11 border-transparent bg-transparent p-0 text-white hover:bg-sidehov" aria-label="Открыть меню" aria-expanded={menu} onClick={() => setMenu(true)}><Burger size={22} /></button>
           <span className="flex items-center gap-2.5 font-semibold"><Logo className="h-5 w-auto" />IT-оборудование</span>
-          <button type="button" className="size-11 border-transparent bg-transparent p-0 text-white hover:bg-sidehov" aria-label="Поиск" onClick={() => setSrch(true)}><Loupe size={20} /></button>
+          <span className="flex"><a href="#skan" className="grid size-11 place-items-center rounded-lg text-white hover:bg-sidehov" aria-label="Сканировать QR" onClick={(e) => { if (!mayLeave()) e.preventDefault(); }}><ScanLine size={20} /></a><button type="button" className="size-11 border-transparent bg-transparent p-0 text-white hover:bg-sidehov" aria-label="Поиск" onClick={() => setSrch(true)}><Loupe size={20} /></button></span>
         </div>
         {menu && <div className="fixed inset-0 z-6 bg-[rgb(12_17_34/.5)] lg:hidden" onClick={() => setMenu(false)} />}
         <aside className={cx('sticky top-0 flex h-dvh flex-col gap-1 overflow-y-auto bg-side px-3 py-4 text-sidetext max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-7 max-lg:w-[270px]', !menu && 'max-lg:hidden')}>
@@ -137,11 +139,12 @@ export function App({ firebase }: { firebase: boolean }) {
         <main className="px-6 py-5 max-sm:px-4 max-sm:py-4">
           <div className="mx-auto max-w-[1440px]">
             <LegacyBar />
-            <Guard key={h}>{view === 'z' ? <Request key={req!} id={req!} /> : view === 'p' ? <Purchase key={pur!} id={pur!} /> : view === 'i' ? <StocktakeOne key={chk!} id={chk!} /> : view === 'inventar' ? <Stocktake /> : view === 'doska' ? <Board /> : view === 'zakupki' ? <Purchases /> : view === 'budget' ? <Budget /> : view === 'reestr' ? <Registry /> : view === 'shtat' ? <Staff key={personKey()} /> : view === 'otchety' ? <Reports /> : view === 'spravochnik' ? <Dicts /> : view === 'nastroiki' ? <Settings /> : <Home />}</Guard>
+            <Guard key={h}>{view === 'z' ? <Request key={req!} id={req!} /> : view === 'p' ? <Purchase key={pur!} id={pur!} /> : view === 'i' ? <StocktakeOne key={chk!} id={chk!} /> : view === 'a' ? <Unit key={unit!} code={'#' + unit!} /> : view === 'skan' ? <Scan /> : view === 'inventar' ? <Stocktake /> : view === 'doska' ? <Board /> : view === 'zakupki' ? <Purchases /> : view === 'budget' ? <Budget /> : view === 'reestr' ? <Registry /> : view === 'shtat' ? <Staff key={personKey()} /> : view === 'otchety' ? <Reports /> : view === 'spravochnik' ? <Dicts /> : view === 'nastroiki' ? <Settings /> : <Home />}</Guard>
           </div>
         </main>
       </div>
       <MoveDialog />
+      <LabelsDialog />
       {srch && <Search onClose={() => setSrch(false)} />}
       <Sure />
       <Toast />

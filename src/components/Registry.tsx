@@ -1,6 +1,6 @@
 // Asset register: status filters with counters, search, CSV export; a row opens the card with movements.
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Plus, QrCode, SlidersHorizontal, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { addAssets } from '../lib/ops';
 import { keptFor } from '../lib/logic';
@@ -14,6 +14,7 @@ import { AssetTag, Chips, Drawer, Find, Inv, Loading, Smp, Star, StarNote, typed
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { openMove } from './MoveDialog';
+import { openLabels } from './Labels';
 import { actions, acts, btn, cx, empty, formGrid, head, lbl, note, rowLink, stack, tbl, tblBox } from '../ui';
 
 type F = 'reg' | 'free' | 'res' | 'use' | 'chk' | 'fix' | 'bad' | 'war' | 'off';
@@ -40,7 +41,7 @@ function AddForm({ onClose }: { onClose: () => void }) {
   const submit = async () => {
     const { sn: _sn, ...v } = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.trim()])) as typeof BLANK;
     setBusy(true); const L = await sure({ title: 'Поставить на учёт?', text: 'Инвентарные номера присвоятся автоматически.', rows: [['Оборудование', [v.type, v.vendor, v.model].filter(Boolean).join(' ')], ['Единиц', n], ['Серийные номера', sns.join(', ')], ['Место', v.loc]], ok: 'Поставить на учёт' }, () => act((t) => addAssets(t, v, sns), (x) => 'Добавлено: ' + x[0] + (x.length > 1 ? ' – ' + x[x.length - 1] : ''))); setBusy(false);
-    if (L) onClose();
+    if (L) { onClose(); openLabels(L); }
   };
   return (
     <form className={formGrid} onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -74,6 +75,7 @@ export function Registry() {
         <h1>Реестр активов</h1>
         {S.ready && <div className={actions}>
           {A.length > 0 && <><Find value={v.q} onChange={(q) => upd({ ...v, q })} hint="Номер, модель, S/N, сотрудник" label="Поиск по реестру" />
+          <button type="button" title="Этикетки с QR для показанных строк" disabled={!rows.length} onClick={() => openLabels(rows.map((a) => a.inv))}><QrCode size={16} />Этикетки</button>
           {can('export') && <button type="button" title="Выгрузить показанные строки" disabled={!rows.length} onClick={() => exportCsv(rows)}><Download size={16} />Excel (CSV)</button>}</>}
           {ed && <button type="button" className={btn.hot} onClick={() => setAdd(true)}><Plus size={18} />Добавить оборудование</button>}
         </div>}

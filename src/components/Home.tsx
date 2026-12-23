@@ -28,8 +28,8 @@ const need = (r: Req) => (r.lines.length ? r.lines.map((l) => l.type) : r.need).
 /** Tasks of the role, grouped by what has to be done. */
 function Tasks() {
   const D = duty(), open = Object.values(S.reqs).filter(isOpen).sort((a, b) => (isLate(b) ? 1 : 0) - (isLate(a) ? 1 : 0) || ((a.due || '9') < (b.due || '9') ? -1 : 1));
-  const G = D.map((p) => [p, open.filter((r) => phases(r).includes(p) && forMe(r, p))] as [Phase, Req[]]).filter(([, L]) => L.length), back = can('repair') ? Object.values(S.assets).filter((a) => a.chk) : [];
-  if (!G.length && !back.length) return <section className={panel}><h2>Ждёт вас</h2><p className="mt-2 text-mute">Сейчас ничего. Новые задачи появятся здесь сами.</p></section>;
+  const G = D.map((p) => [p, open.filter((r) => phases(r).includes(p) && forMe(r, p))] as [Phase, Req[]]).filter(([, L]) => L.length), back = can('repair') ? Object.values(S.assets).filter((a) => a.chk) : [], fix = can('repair') || can('stock') ? Object.values(S.repairs).filter((x) => x.status === 'new').sort((a, b) => (a.made < b.made ? -1 : 1)) : [];
+  if (!G.length && !back.length && !fix.length) return <section className={panel}><h2>Ждёт вас</h2><p className="mt-2 text-mute">Сейчас ничего. Новые задачи появятся здесь сами.</p></section>;
   return (
     <section className={panel}>
       <h2 className="mb-1">Ждёт вас</h2>
@@ -37,6 +37,7 @@ function Tasks() {
         {G.map(([p, L]) => <div key={p}><h3 className="mt-3">{PHASE[p][0]} <span className="font-normal text-mute tabular-nums">{L.length}</span></h3>
           <List>{L.slice(0, 6).map((r) => { const pur = ['finance', 'order', 'delivery', 'offers'].includes(p) && Object.values(S.purs).find((z) => z.req === r.id && z.status === ({ offers: 'draft', finance: 'approval', order: 'approved', delivery: 'ordered' } as Record<string, string>)[p]); return <Row key={r.id} href={pur ? '#p-' + pur.id : '#z-' + r.id} main={r.emp} sub={rno(r) + ' · ' + r.dept + ' · ' + need(r)} bad={isLate(r)} side={p === 'delivery' && pur ? 'поставка ' + fd(pur.order?.eta) : dueText(r) || (idleDays(r) > 2 ? 'без движения ' + days(idleDays(r)) : '')} />; })}</List>
           {L.length > 6 && <button type="button" className={cx(btn.link, 'mt-1')} onClick={() => showBoard('mine')}>Ещё {L.length - 6}</button>}</div>)}
+        {fix.length > 0 && <div><h3 className="mt-3">Заявки на ремонт <span className="font-normal text-mute tabular-nums">{fix.length}</span></h3><List>{fix.slice(0, 8).map((x) => <Row key={x.id} href={'#a-' + encodeURIComponent(S.assets[x.asset]?.inv || x.inv)} main={x.name} sub={x.txt} side={x.holder || x.who} />)}</List></div>}
         {back.length > 0 && <div><h3 className="mt-3">Проверить возвращённое <span className="font-normal text-mute tabular-nums">{back.length}</span></h3><ul className="m-0 mt-1 grid list-none gap-1 p-0">{back.slice(0, 6).map((a) => <li key={a.id}><button type="button" className={cx(btn.quiet, '-ml-2 px-2 font-normal text-ink')} onClick={() => openMove(a.id)}><Inv>{a.inv}</Inv>{aName(a)}</button></li>)}</ul></div>}
       </div>
     </section>
@@ -55,7 +56,7 @@ function MyReqs() {
 }
 function MyAssets() {
   const A = Object.values(S.assets).filter((a) => a.holder);
-  return <section className={panel}><h2 className="mb-2">{scope() === 'own' ? 'Моё оборудование' : 'Оборудование подразделения'}</h2>{!A.length ? <p className="text-mute">Оборудования нет.</p> : <ul className="m-0 grid list-none gap-2 p-0">{A.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1"><Inv>{a.inv}</Inv><span className="flex-1 basis-40">{aName(a)}<span className={cx(note, 'block')}>{[scope() !== 'own' && a.holder, a.sn && 'S/N ' + a.sn, a.war && 'гарантия до ' + fd(a.war)].filter(Boolean).join(' · ')}</span></span><AssetTag a={a} /></li>)}</ul>}</section>;
+  return <section className={panel}><h2 className="mb-2">{scope() === 'own' ? 'Моё оборудование' : 'Оборудование подразделения'}</h2>{!A.length ? <p className="text-mute">Оборудования нет.</p> : <ul className="m-0 grid list-none gap-2 p-0">{A.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1"><a href={'#a-' + encodeURIComponent(a.inv)} aria-label={'Открыть ' + a.inv}><Inv>{a.inv}</Inv></a><span className="flex-1 basis-40">{aName(a)}<span className={cx(note, 'block')}>{[scope() !== 'own' && a.holder, a.sn && 'S/N ' + a.sn, a.war && 'гарантия до ' + fd(a.war)].filter(Boolean).join(' · ')}</span></span><AssetTag a={a} /></li>)}</ul>}</section>;
 }
 
 function Approvals() {

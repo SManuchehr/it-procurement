@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { clone } from './util';
 import { decode, memoryDb, runOp, Stop, T, type Db, type Doc } from './db';
-import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Ledger, type Org, type Person, type Purchase, type Rate, type Req, type Supplier, type Tpl } from './model';
+import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Ledger, type Org, type Person, type Purchase, type Rate, type Repair, type Req, type Supplier, type Tpl } from './model';
 import type { Grade } from './grades';
 import type { Check } from './stocktake';
 import { upgradeAll } from './migrate';
@@ -18,7 +18,7 @@ export interface Account { email: string; name: string; role: string; dept?: str
 
 const EMPTY = () => ({
   reqs: {} as Record<string, Req>, assets: {} as Record<string, Asset>, staff: {} as Record<string, Person>, tpl: {} as Record<string, Tpl>,
-  purs: {} as Record<string, Purchase>, buds: {} as Record<string, Budget>, ledger: {} as Record<string, Ledger>, sups: {} as Record<string, Supplier>, rates: {} as Record<string, Rate>, journal: {} as Record<string, Journal>, rights: {} as Record<string, RoleDef>, checks: {} as Record<string, Check>,
+  purs: {} as Record<string, Purchase>, buds: {} as Record<string, Budget>, ledger: {} as Record<string, Ledger>, sups: {} as Record<string, Supplier>, rates: {} as Record<string, Rate>, journal: {} as Record<string, Journal>, rights: {} as Record<string, RoleDef>, checks: {} as Record<string, Check>, repairs: {} as Record<string, Repair>,
 });
 export const S = {
   org: clone(ORG0) as Org, dict: clone(DICT0) as Dict, grades: [] as Grade[],
@@ -89,7 +89,7 @@ export const delTpl = (id: string, msg: string) => act(async (t) => { t.del('set
 
 /* ---------- filling the state ---------- */
 /** Collections and the part of the state they fill. */
-export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights'], ['checks', 'checks']];
+export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights'], ['checks', 'checks'], ['repairs', 'repairs']];
 /** Raw records as they came, kept to convert old ones once everything has arrived. */
 export const rawReqs: { requests: Record<string, Doc>; assets: Record<string, Doc> } = { requests: {}, assets: {} };
 export function fill(col: string, docs: [string, Doc][]) {
@@ -131,6 +131,7 @@ export function attachMemory(docs: Map<string, Doc>, save?: () => void) {
     const me = S.me, sc = me ? scopeOf(me.role) : 'all', only = <X extends object>(m: Record<string, X>, f: (x: any) => boolean) => Object.fromEntries(Object.entries(m).filter(([, x]) => f(x)));
     if (me && sc === 'dept') { const f = (x: any) => x.dept === me.dept; S.reqs = only(S.reqs, f); S.assets = only(S.assets, f); S.staff = only(S.staff, f); }
     if (me && sc === 'own') { S.reqs = only(S.reqs, (r) => r.empMail === me.email); S.assets = only(S.assets, (a) => a.hmail === me.email); S.staff = {}; }
+    if (me && sc !== 'all') S.repairs = only(S.repairs, (x) => x.mail === me.email);
     emit();
   };
   listDocs = async (c, f, v) => [...docs].filter(([k, x]) => k.startsWith(c + '/') && !k.slice(c.length + 1).includes('/') && (!f || x[f] === v)).map(([k, x]) => ({ ...clone(x), id: k.slice(c.length + 1) }));

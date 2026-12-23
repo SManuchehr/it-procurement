@@ -2,8 +2,9 @@
 import { S } from './store';
 import { need, type T } from './db';
 import { addMonths, fd, nk, norm, today, uid } from './util';
-import { aName, BAD, FIX, FREE, ISSUE, MOVES, OFF, OUT, RES, USE, type Asset, type Line, type Move, type Person, type Purchase, type Req, type StageData } from './model';
+import { aName, BAD, FIX, FREE, ISSUE, MOVES, OFF, OUT, RES, USE, type Asset, type Line, type Move, type Person, type Purchase, type Repair, type Req, type StageData } from './model';
 import { fit, gradeOf } from './grades';
+import { INVRE, numText, seqOf, topSeq } from './invno';
 import { roleCan } from './roles';
 
 export const rno = (r: { year: number; no: number }) => r.year + '-' + String(r.no).padStart(3, '0');
@@ -189,6 +190,7 @@ export async function move(t: T, ids: string[], m: MoveForm) {
     else if (m.a === CHECKED) { a.status = FREE; a.chk = false; if (m.state) a.cond = 'Used'; }
     else if (m.a === BROKEN) { a.status = BAD; a.chk = false; }
     else if (m.a === MOVES[4]) { back(); a.status = OFF; a.chk = false; }
+    if (m.a === MOVES[2] || m.a === MOVES[4]) for (const x of faultsOf(a.id)) { const f = x.status === 'new' && (await t.get<Repair>('repairs', x.id)); if (f && f.status === 'new') t.put('repairs', f.id, { ...f, status: 'done', res: m.a === MOVES[2] ? 'Передано в ремонт' : 'Списано', done: m.d }); }
     a.since = m.d; a.hist = [...(a.hist || []), v];
     if ([MOVES[0], MOVES[1], MOVES[4]].includes(m.a) && a.req) {
       const r = R.get(a.req) || (await t.get<Req>('requests', a.req)); if (r && r.v === 2) { R.set(a.req, r); const l = r.lines.find((z) => z.asset === a.id && z.st === 'Выдано'); if (l) step(t, l, 'Возвращено', m.a + ': ' + a.inv); }
@@ -211,15 +213,50 @@ export function checkSn(L: string[], except?: string) {
   const seen = new Set<string>();
   for (const s of L) { if (NO_SN.test(String(s).trim())) continue; const k = norm(s), o = snOwner(s, except); need(!seen.has(k), 'Серийный номер ' + s + ' указан дважды'); need(!o, 'Серийный номер ' + s + ' уже есть в реестре: ' + o?.inv); seen.add(k); }
 }
-export async function newInv(t: T, n: number): Promise<string[]> {
-  const y = year(), p = (S.org.prefix || 'IT') + '-' + y + '-', top = Object.values(S.assets).reduce((m, a) => (a.inv?.startsWith(p) ? Math.max(m, parseInt(a.inv.slice(p.length)) || 0) : m), 0);
-  const from = await t.next('inv-' + y, top, n);
-  return Array.from({ length: n }, (_, i) => p + String(from + i).padStart(4, '0'));
+/** Numbers for new units, one per type in the list. The counter only grows, so a number is never given twice, not even after deletion. */
+export async function newInv(t: T, types: string[]): Promise<string[]> {
+  const y = year(), from = await t.next('inv-' + y, topSeq(y), types.length);
+  return types.map((x, i) => numText(x, y, from + i));
+}
+/** Another number for a unit: typed by an administrator or, when empty, the next one by the format. The former number stays taken and its label still works. */
+export async function renumber(t: T, id: string, to: string, why: string): Promise<string> {
+  need(roleCan(t.me.role, 'settings'), 'Менять инвентарный номер может только администратор'); need(why.trim(), 'Укажите причину');
+  const a = await getAsset(t, id); let inv = to.trim().toUpperCase();
+  if (inv) {
+    need(INVRE.test(inv), 'Номер: от 3 до 40 латинских букв, цифр и дефисов'); need(inv !== a.inv, 'Это и есть нынешний номер');
+    const own = Object.values(S.assets).find((x) => x.inv.toUpperCase() === inv || x.old?.some((o) => o.inv.toUpperCase() === inv)); need(!own, 'Номер ' + inv + ' уже использован: ' + own?.inv);
+    // The end of the number is what the counter hands out: a number from its future would be given out twice.
+    const q = seqOf(inv); if (q) { const c = await t.get('counters', 'inv-' + q.year); need(q.n <= (c?.n || 0), 'Номер ' + inv + ' будет выдан автоматически. Возьмите другой или оставьте поле пустым'); }
+    need(!(await t.get('inv', inv)), 'Номер ' + inv + ' уже использовался, повторно его занять нельзя');
+  } else inv = (await newInv(t, [a.type || a.name || '']))[0];
+  const was = a.inv, d = today(); a.inv = inv; a.old = [...(a.old || []), { inv: was, d, by: t.me.name }];
+  a.hist = [...(a.hist || []), { d, a: 'Смена инвентарного номера', txt: was + ' → ' + inv, why: why.trim(), by: t.me.name }];
+  t.put('assets', id, a); for (const n of [inv, was]) if (!(await t.get('inv', n))) t.put('inv', n, { asset: id, inv: n });
+  t.note('Смена номера', was + ' → ' + inv + ' (' + why.trim() + ')'); return inv;
+}
+/** Where the unit stands. Not a movement: the holder stays the same and no act is needed. */
+export async function setPlace(t: T, id: string, loc: string, why = '') {
+  const a = await getAsset(t, id), to = loc.trim(), was = a.loc || ''; need(to, 'Укажите место'); need(to !== was, 'Это место уже указано'); need(a.status !== OFF, 'Оборудование списано');
+  a.loc = to; a.hist = [...(a.hist || []), { d: today(), a: 'Смена места', txt: (was || 'не указано') + ' → ' + to, ...(why ? { why } : {}), by: t.me.name }];
+  t.put('assets', id, a); t.note('Смена места', a.inv + ': ' + (was || 'не указано') + ' → ' + to);
+}
+
+/* ---------- reports of faults ---------- */
+export const faultsOf = (id: string) => Object.values(S.repairs).filter((x) => x.asset === id).sort((a, b) => (a.made < b.made ? 1 : -1));
+export async function askRepair(t: T, id: string, txt: string) {
+  need(txt.trim(), 'Опишите, что случилось'); const a = await getAsset(t, id); need(a.status !== OFF, 'Оборудование списано'); need(a.status !== FIX, 'Оборудование уже в ремонте');
+  need(!faultsOf(id).some((x) => x.status === 'new'), 'По этому оборудованию заявка на ремонт уже есть');
+  const r: Omit<Repair, 'id'> = { asset: id, inv: a.inv, name: aName(a), holder: a.holder || '', dept: a.dept || '', txt: txt.trim().slice(0, 500), status: 'new', who: t.me.name, mail: t.me.email, made: new Date().toISOString() };
+  t.put('repairs', t.op, r);
+}
+export async function closeRepair(t: T, id: string, res: string) {
+  const r = await t.must<Repair>('repairs', id, 'Заявка на ремонт'); need(r.status === 'new', 'Заявка уже закрыта'); need(res.trim(), 'Напишите, что сделано');
+  t.put('repairs', id, { ...r, status: 'done', res: res.trim().slice(0, 500), done: today() }); t.note('Заявка на ремонт', r.inv + ': ' + res.trim());
 }
 /** Equipment that was bought before or outside a request: goes to the register at once. */
 export async function addAssets(t: T, v: Partial<Asset>, sns: string[]): Promise<string[]> {
   need(v.type?.trim(), 'Укажите тип оборудования'); checkSn(sns);
-  const L = sns.length ? sns : [''], inv = await newInv(t, L.length);
+  const L = sns.length ? sns : [''], inv = await newInv(t, L.map(() => v.type!));
   L.forEach((sn, i) => {
     const a: Asset = { id: uid(), inv: inv[i], type: '', vendor: '', model: '', params: '', cond: 'Новый', ...v, sn, status: FREE, res: '', chk: false, holder: '', hmail: '', pos: '', dept: '', since: v.acc, hist: [{ d: v.acc || today(), a: 'Постановка на учёт', txt: 'Внесено вручную', by: t.me.name }] };
     a.name = aName(a); t.put('assets', a.id, a);
@@ -234,7 +271,7 @@ export async function editAsset(t: T, id: string, v: Partial<Asset>) {
 }
 export async function delAsset(t: T, id: string) {
   const a = await getAsset(t, id); need(a.status === FREE && !a.res, 'Удалить можно только свободную единицу. Используйте списание');
-  need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); t.del('assets', id); t.note('Удаление', a.inv + ' ' + aName(a));
+  need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); const used = await t.get('inv', a.inv); t.del('assets', id); if (!used) t.put('inv', a.inv, { asset: id, inv: a.inv }); t.note('Удаление', a.inv + ' ' + aName(a));
 }
 export async function delReq(t: T, id: string) {
   const r = await getReq(t, id);
@@ -245,7 +282,7 @@ export async function delReq(t: T, id: string) {
 /* ---------- receiving a purchase puts units straight into the reserve of the request ---------- */
 export interface Unit { line: string; type: string; vendor: string; model: string; params: string; sn: string; cond: string; cost: number }
 export async function unitsIn(t: T, p: Purchase, r: Req, units: Unit[], x: { date: string; loc: string; mol: string; war?: number; cur: string }): Promise<string[]> {
-  checkSn(units.map((u) => u.sn)); const inv = await newInv(t, units.length), out: string[] = [];
+  checkSn(units.map((u) => u.sn)); const inv = await newInv(t, units.map((u) => u.type)), out: string[] = [];
   units.forEach((u, i) => {
     const l = r.lines.find((z) => z.id === u.line)!;
     const a: Asset = { id: uid(), inv: inv[i], type: u.type, vendor: u.vendor, model: u.model, params: u.params, cond: u.cond || 'Новый', sn: u.sn, cost: u.cost, cur: x.cur, req: r.id, reqNo: rno(r), pur: p.id, acc: x.date, war: x.war ? addMonths(x.date, x.war) : '', status: RES, res: r.id, chk: false, holder: '', hmail: '', pos: '', dept: '', loc: x.loc, mol: x.mol, since: x.date,

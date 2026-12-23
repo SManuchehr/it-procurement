@@ -1,8 +1,12 @@
 // Data types, statuses, reference values and the document forms.
 
+import type { NumCfg } from './invno';
+
 export interface Org {
   name: string; city: string; dir: string; it: string; proc: string; acc: string; hr: string; fin: string;
   prefix: string; cur: string; upd?: number;
+  /** Format of inventory numbers; address for QR codes (see invno.ts). */
+  num?: NumCfg; site?: string;
 }
 
 /** Values of one stage form: text fields, checkbox lists, row tables. */
@@ -98,7 +102,11 @@ export interface Asset {
   res?: string; chk?: boolean; hmail?: string;
   /** Currency of the cost; purchase it came with. */
   cur?: string; pur?: string;
+  /** Former inventory numbers: labels with them still lead here. */
+  old?: { inv: string; d: string; by?: string }[];
 }
+/** A fault reported by an employee or IT; taken care of when the unit goes to repair or the report is closed. */
+export interface Repair { id: string; asset: string; inv: string; name: string; holder: string; dept: string; txt: string; status: 'new' | 'done'; who: string; mail: string; made: string; res?: string; done?: string; by?: string; at?: string }
 
 export interface Person { id: string; n?: string; name?: string; pos?: string; posTj?: string; dept?: string; dir?: string; mail?: string; hired?: string; upd?: number; rev?: number }
 

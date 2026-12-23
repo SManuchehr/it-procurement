@@ -1,7 +1,7 @@
 {
   "name": "it-procurement",
   "private": true,
-  "version": "4.5.0",
+  "version": "4.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -20,8 +20,10 @@
     "html-docx-js": "^0.3.1",
     "lucide-react": "^1.95.0",
     "pizzip": "^3.1.7",
+    "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

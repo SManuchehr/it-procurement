@@ -1,8 +1,9 @@
 // Side panel of one asset: movements (return, transfer, repair, write-off) with the act, the editable card, history.
 import { useRef, useState, useSyncExternalStore } from 'react';
+import { QrCode } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { knownDept, personByName } from '../lib/logic';
-import { BROKEN, CHECKED, delAsset, editAsset, move, NEXT, signed } from '../lib/ops';
+import { BROKEN, CHECKED, delAsset, editAsset, move, NEXT, renumber, signed } from '../lib/ops';
 import { can as may } from '../lib/roles';
 import { CURS } from '../lib/money';
 import { moveDoc } from '../lib/docs';
@@ -11,23 +12,24 @@ import { fd, today } from '../lib/util';
 import { aName, COND, FREE, hasAct, ISSUE, MOVEDOC, MOVES, OUT, TECH_STATES, type Asset, type Move } from '../lib/model';
 import { AssetTag, Confirm, Drawer, Inv, Star, Tabs, typed } from './bits';
 import { PhotoRow } from './Photos';
+import { openLabels } from './Labels';
 import { sure } from './Sure';
 import { saveAct } from './Handover';
 import { Combo } from './Combo';
 import { Paper, type PaperHandle } from './Paper';
 import { acts, btn, cx, formGrid, lbl, note, panel } from '../ui';
 
-let cur: { id: string; hist?: number } | null = null;
+let cur: { id: string; hist?: number; act?: string } | null = null;
 const subs = new Set<() => void>();
 const emitDlg = () => { for (const f of subs) f(); };
-export function openMove(id: string, hist?: number) { cur = { id, hist }; emitDlg(); }
+export function openMove(id: string, hist?: number, act?: string) { cur = { id, hist, act }; emitDlg(); }
 export function closeMove() { cur = null; emitDlg(); }
 const useDlg = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => cur);
 
 /** Movements that make sense for the current status and are allowed for the role. */
-const movesOf = (a: Asset) => (a.res ? [] : a.chk ? [CHECKED, BROKEN, MOVES[2], MOVES[4]] : NEXT[a.status] || []).filter((m) => may('stock') || (may('repair') && [CHECKED, BROKEN, MOVES[2], MOVES[3]].includes(m)));
-const NAME: Record<string, string> = { [ISSUE]: 'Выдать сотруднику', [MOVES[0]]: 'Вернуть на склад', [MOVES[1]]: 'Передать сотруднику', [MOVES[2]]: 'В ремонт', [MOVES[3]]: 'Принять из ремонта', [MOVES[4]]: 'Списать', [CHECKED]: 'Проверено, исправно', [BROKEN]: 'Признать неисправным' };
-const blankMove = (a: Asset) => ({ a: movesOf(a)[0] || MOVES[0], d: today(), state: TECH_STATES[0], emp: '', pos: '', dept: '', why: '', com: '' });
+export const movesOf = (a: Asset) => (a.res ? [] : a.chk ? [CHECKED, BROKEN, MOVES[2], MOVES[4]] : NEXT[a.status] || []).filter((m) => may('stock') || (may('repair') && [CHECKED, BROKEN, MOVES[2], MOVES[3]].includes(m)));
+export const NAME: Record<string, string> = { [ISSUE]: 'Выдать сотруднику', [MOVES[0]]: 'Вернуть на склад', [MOVES[1]]: 'Передать сотруднику', [MOVES[2]]: 'В ремонт', [MOVES[3]]: 'Принять из ремонта', [MOVES[4]]: 'Списать', [CHECKED]: 'Проверено, исправно', [BROKEN]: 'Признать неисправным' };
+const blankMove = (a: Asset, act?: string) => ({ a: act || movesOf(a)[0] || MOVES[0], d: today(), state: TECH_STATES[0], emp: '', pos: '', dept: '', why: '', com: '' });
 const cardOf = (a: Asset) => ({ type: a.type || a.name || '', vendor: a.vendor || '', model: a.model || '', cond: a.cond || 'Новый', params: a.params || '', sn: a.sn || '', war: a.war || '', cost: String(a.cost ?? ''), cur: a.cur || S.org.cur, loc: a.loc || '' });
 
 export function MoveDialog() {
@@ -36,14 +38,28 @@ export function MoveDialog() {
   return (
     <Drawer wide key={a.id} onClose={closeMove} title={<span className="flex flex-wrap items-center gap-2.5"><Inv>{a.inv}</Inv>{aName(a)}<AssetTag a={a} /></span>}
       sub={[a.holder && 'У сотрудника: ' + a.holder + (a.dept ? ', ' + a.dept : ''), a.sn && 'S/N ' + a.sn, !a.holder && a.loc && 'место: ' + a.loc, a.war && 'гарантия до ' + fd(a.war)].filter(Boolean).join(' · ')}>
-      <Body key={dlg!.hist ?? ''} a={a} hist={dlg!.hist} />
+      <Body key={dlg!.hist ?? ''} a={a} hist={dlg!.hist} first={dlg!.act} />
     </Drawer>
   );
 }
 
-function Body({ a, hist }: { a: Asset; hist?: number }) {
+/** Correcting the number: rare, for administrators, the reason stays in the history. */
+function NumberForm({ a }: { a: Asset }) {
+  const [on, setOn] = useState(false), [v, setV] = useState(''), [why, setWhy] = useState('');
+  if (!on) return <button type="button" className={cx(btn.quiet, 'justify-self-start')} onClick={() => setOn(true)}>Сменить инвентарный номер</button>;
+  const save = async () => { const r = await sure({ title: 'Сменить инвентарный номер?', text: 'Прежний номер останется в истории и больше никому не достанется. Старая этикетка продолжит открывать эту карточку, но её лучше заменить.', rows: [['Сейчас', a.inv], ['Станет', v.trim().toUpperCase() || 'следующий по формату'], ['Причина', why]], ok: 'Сменить номер' }, () => act((t) => renumber(t, a.id, v, why), (x) => 'Новый номер: ' + x)); if (r) { typed.on = false; setOn(false); openLabels([r]); } };
+  return (
+    <form className={cx(panel, formGrid)} onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <label><span className={lbl}>Новый номер</span><input value={v} placeholder="Пусто: следующий по формату" onChange={(e) => setV(e.target.value)} /></label>
+      <label><span className={lbl}>Причина<Star /></span><input required value={why} onChange={(e) => setWhy(e.target.value)} /></label>
+      <div className={acts}><button type="submit" className={btn.hot}>Сменить номер</button><button type="button" onClick={() => setOn(false)}>Отмена</button></div>
+    </form>
+  );
+}
+
+function Body({ a, hist, first }: { a: Asset; hist?: number; first?: string }) {
   const ed = may('stock'), can = movesOf(a), [busy, setBusy] = useState(false);
-  const [m, setM] = useState(() => blankMove(a));
+  const [m, setM] = useState(() => blankMove(a, first));
   const [card, setCard] = useState(() => cardOf(a));
   const [shown, setShown] = useState<number | undefined>(hist ?? (can.length ? undefined : (a.hist || []).reduce<number | undefined>((z, h, i) => (hasAct(h) ? i : z), undefined)));
   const [tab, setTab] = useState<'move' | 'card' | 'hist'>(hist !== undefined || !can.length ? 'hist' : 'move');
@@ -70,7 +86,7 @@ function Body({ a, hist }: { a: Asset; hist?: number }) {
 
   return (
     <>
-      <Tabs label="Карточка актива" value={tab} onPick={pick} list={[...(can.length ? [['move', 'Движение'] as ['move', string]] : []), ['card', 'Карточка'], ['hist', 'История']]} />
+      <div className="flex flex-wrap items-start justify-between gap-x-4"><Tabs label="Карточка актива" value={tab} onPick={pick} list={[...(can.length ? [['move', 'Движение'] as ['move', string]] : []), ['card', 'Карточка'], ['hist', 'История']]} /><button type="button" className="mb-4" onClick={() => openLabels([a.inv])}><QrCode size={16} />Этикетка с QR</button></div>
       {a.res && <p className="mb-4 rounded-lg bg-waitbg px-4 py-2.5">Зарезервировано по заявке {kept ? <><a href={'#z-' + kept.id} onClick={closeMove}>{a.reqNo}</a> ({kept.emp})</> : a.reqNo}. Выдача и снятие резерва — в заявке.</p>}
       {a.status === OUT && ed && <p className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-waitbg px-4 py-2.5"><span className="flex-1">Выдано, но акт ещё не отмечен подписанным.</span><button type="button" onClick={() => sure({ title: 'Акт подписан сотрудником?', rows: [['Оборудование', a.inv + ' ' + aName(a)], ['Сотрудник', a.holder]], ok: 'Акт подписан' }, () => act((t) => signed(t, [a.id]), 'Отмечено'))}>Акт подписан</button></p>}
       <div className={cx('grid items-start gap-4', withDoc ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'max-w-[680px]')}>
@@ -106,6 +122,7 @@ function Body({ a, hist }: { a: Asset; hist?: number }) {
               {ed && <div className={acts}><button type="submit" className={btn.hot} disabled={busy}>Сохранить карточку</button>{a.status === FREE && !a.pur && may('req.delete') && <Confirm className={cx(btn.warn, 'ml-auto')} ask={'Удалить ' + a.inv + ' из реестра?'} text="Карточка удалится вместе с историей без возможности вернуть." ok="Удалить" onConfirm={async () => { if ((await act((t) => delAsset(t, a.id), a.inv + ' удалено из реестра')) !== undefined) closeMove(); }}>Внесено по ошибке: удалить</Confirm>}</div>}
             </fieldset>
           </form>
+          {may('settings') && <NumberForm a={a} />}
           {!!photos?.length && <section className={panel}><PhotoRow ids={photos} /></section>}
         </div>)}
         {tab === 'hist' && (

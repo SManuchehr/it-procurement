@@ -4,20 +4,21 @@ import { need, type Col, type Doc, type T } from './db';
 import { grades0 } from './grades';
 import { upgradeAll } from './migrate';
 import { clone } from './util';
+import { seqOf } from './invno';
 
 const strip = (m: Record<string, any>) => Object.fromEntries(Object.entries(m).map(([k, { legacy: _l, ...v }]) => [k, v]));
 /** Everything in the state. Before the move the file has the old records exactly as they are. */
 export const backup = () => ({
   app: 'it-procurement', v: 4, at: new Date().toISOString(), old: S.legacy, org: S.org, dict: S.dict, grades: S.grades, posGrade: S.posGrade,
   reqs: S.legacy ? strip(rawReqs.requests) : S.reqs, assets: S.legacy ? strip(rawReqs.assets) : S.assets, staff: S.staff, tpl: S.tpl,
-  purs: S.purs, buds: S.buds, ledger: S.ledger, sups: S.sups, rates: S.rates, journal: S.journal, rights: S.rights, checks: S.checks,
+  purs: S.purs, buds: S.buds, ledger: S.ledger, sups: S.sups, rates: S.rates, journal: S.journal, rights: S.rights, checks: S.checks, repairs: S.repairs,
 });
 
 /** The state plus what is not kept in it: the whole journal, versions of documents, offer files, originals of version 3. */
 export async function fullBackup() {
-  const map = async (c: string) => Object.fromEntries((await listDocs(c)).map(({ ts: _ts, ...x }) => [x.id, x])), [journal, docs, archive, files] = await Promise.all(['journal', 'docs', 'archive', 'files'].map(map));
+  const map = async (c: string) => Object.fromEntries((await listDocs(c)).map(({ ts: _ts, ...x }) => [x.id, x])), [journal, docs, archive, files, inv] = await Promise.all(['journal', 'docs', 'archive', 'files', 'inv'].map(map));
   for (const f of Object.values<any>(files)) f.body = (await Promise.all(Array.from({ length: f.parts }, (_, i) => readDoc(`files/${f.id}/parts/${i}`)))).map((p) => p?.b || '');
-  return { ...backup(), journal, docs, archive, files };
+  return { ...backup(), journal, docs, archive, files, inv };
 }
 
 type Step = (t: T) => Promise<void>;
@@ -27,11 +28,11 @@ async function each(L: [string, Step][], tick: (n: number, all: number) => void)
   for (let i = 0; i < L.length; i += 6) { await Promise.all(L.slice(i, i + 6).map(async ([name, f]) => { try { await runNow(f); } catch (e: any) { bad.push(name + ': ' + (e.code || e.message)); } tick(++n, L.length); })); }
   return bad;
 }
-const top = (L: any[], y: number, f: (x: any) => number) => L.filter((x) => x.year === y || x.inv?.includes('-' + y + '-')).reduce((m, x) => Math.max(m, f(x) || 0), 0);
+const top = (L: any[], y: number, f: (x: any) => number) => L.filter((x) => x.year === y || seqOf(x.inv)?.year === y).reduce((m, x) => Math.max(m, f(x) || 0), 0);
 const counters = (reqs: any[], assets: any[], purs: any[] = []): [string, Step][] => {
   const out: [string, number][] = [];
-  for (const y of new Set([new Date().getFullYear(), ...reqs.map((r) => r.year), ...assets.map((a) => Number(String(a.inv).split('-')[1]) || 0)])) {
-    out.push(['req-' + y, top(reqs, y, (r) => r.no)], ['inv-' + y, top(assets, y, (a) => parseInt(String(a.inv).split('-').pop()!))], ['pur-' + y, top(purs, y, (p) => parseInt(String(p.no).split('-').pop()!))]);
+  for (const y of new Set([new Date().getFullYear(), ...reqs.map((r) => r.year), ...assets.map((a) => seqOf(a.inv)?.year || 0)])) {
+    out.push(['req-' + y, top(reqs, y, (r) => r.no)], ['inv-' + y, top(assets, y, (a) => seqOf(a.inv)?.n || 0)], ['pur-' + y, top(purs, y, (p) => parseInt(String(p.no).split('-').pop()!))]);
   }
   return out.filter(([, n]) => n > 0).map(([k, n]) => [k, async (t) => { const c = await t.get('counters', k); if (!c || c.n < n) t.put('counters', k, { n: c ? Math.min(n, c.n + 200) : n }); }]);
 };
@@ -75,7 +76,7 @@ export async function loadCopy(j: any, tick: (n: number, all: number) => void) {
   const L: [string, Step][] = [], over = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) L.push([col + '/' + id, async (t) => { await t.get(col, id); t.put(col, id, clone(o)); if (col === 'assets') t.note('Из копии', o.inv); }]); };
   const add = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) L.push([col + '/' + id, async (t) => { if (await t.get(col, id)) return; const x = { ...clone(o), restored: true }; delete x.ts; t.put(col, id, x); }]); };
   over('assets', j.assets); over('requests', j.reqs); over('staff', j.staff); over('settings/org/templates', j.tpl); over('suppliers', j.sups); over('rights', j.rights);
-  add('rates', j.rates); add('ledger', j.ledger); add('budgets', j.buds); add('purchases', j.purs); add('checks', j.checks); add('journal', j.journal);
+  add('rates', j.rates); add('ledger', j.ledger); add('budgets', j.buds); add('purchases', j.purs); add('checks', j.checks); add('journal', j.journal); add('repairs', j.repairs); add('inv', j.inv);
   add('docs', j.docs); add('archive', j.archive);
   for (const [id, { body, ...f }] of Object.entries<any>(j.files || {})) L.push(['files/' + id, async (t) => { if (await t.get('files', id)) return; t.put('files', id, f); (body as string[]).forEach((b, i) => t.put(`files/${id}/parts`, String(i), { b })); }]);
   for (const [id, v] of [['org', j.org], ['dicts', j.dict], ['grades', j.grades?.length ? { list: j.grades, pos: j.posGrade || {} } : null]] as [string, any][]) if (v) L.push(['settings/' + id, async (t) => { t.put('settings', id, clone(v)); }]);
