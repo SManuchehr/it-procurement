@@ -1,7 +1,7 @@
 // What HR writes in plain words has to change the set of the grade the way a person would understand it.
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, test } from 'vitest';
 import { S } from '../src/lib/store';
-import { grades0 } from '../src/lib/grades';
+import { fit, grades0, parseSpec } from '../src/lib/grades';
 import { planFor } from '../src/lib/notes';
 
 beforeAll(() => { S.grades = grades0(); });
@@ -32,4 +32,11 @@ it('непонятое не теряется и ничего не меняет',
   const p = of('Работает удалённо 3 дня в неделю. Аллергия на никель'); expect(p.rest.length).toBe(2); expect(p.done).toEqual([]); expect(p.lines.length).toBe(4);
   expect(of('').rest).toEqual([]); expect(of('монитор с поворотной подставкой').rest.length).toBe(1);
   expect(mon('монитор 32')[0].price).toBeUndefined();
+});
+
+test('процессор: Core, Core Ultra и Ryzen одного класса равны, новые обозначения понятны', () => {
+  const cpu = (s: string) => parseSpec(s).cpu;
+  for (const [s, n] of [['Core i5-1335U 16GB', 5], ['Core Ultra 5 225U/16GB/512GB', 5], ['CPU Ultra 7 256V/16GB/1TB', 7], ['Intel Core Ultra X7 358H, 32 ГБ', 7], ['Core 7 150U', 7], ['U7-255H 32GB', 7], ['Ryzen AI 7 350 32GB 1TB', 7], ['Ryzen AI 9 HX 370', 9], ['Ryzen 7 PRO 8840U', 7], ['Apple M5 Pro 24GB', 0]] as [string, number][]) expect(cpu(s), s).toBe(n);
+  const it = { type: 'Ноутбук', min: { cpu: 7, ram: 32 } };
+  expect(fit(it, { type: 'Ноутбук', params: 'Core Ultra 7 255H, 32 ГБ' }).ok).toBe(true); expect(fit(it, { type: 'Ноутбук', params: 'Core Ultra 5 225H, 32 ГБ' }).ok).toBe(false);
 });

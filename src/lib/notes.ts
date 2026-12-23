@@ -2,7 +2,7 @@
 // The form shows the result while typing, and what was not understood goes to NavTech as text: nothing is lost.
 import { S } from './store';
 import { newLine } from './ops';
-import { gradeOf, parseSpec } from './grades';
+import { cpuName, gradeOf, parseSpec } from './grades';
 import type { Line } from './model';
 
 export interface Plan { lines: Line[]; done: string[]; rest: string[] }
@@ -32,7 +32,7 @@ function wants(text: string, type: string): Want {
   if (!PC.includes(type)) return w;
   const gb = after(/(\d{1,3})\s*(?:гб|gb)(?!\s*(?:ssd|диск|накоп))/g), ram = after(/(?:озу|ram|памят[а-я]*|оператив[а-я]*)\D{0,12}(\d{1,3})(?!\d)/g); if (ram >= 4 && ram <= 128) w.ram = ram; else if (gb >= 4 && gb <= 128) w.ram = gb;
   const tb = after(/(\d(?:\.\d)?)\s*(?:тб|tb)/g), ssd = after(/(\d{3,4})\s*(?:гб|gb)/g); if (tb) w.ssd = tb * 1000; else if (ssd >= 200) w.ssd = ssd;
-  const cpu = after(/(?:\bi|core i?|ryzen|ultra)\s?([3579])(?!\d)/g); if (cpu) w.cpu = cpu;
+  const cpu = after(/(?:\bi|core i?|ryzen(?: ai)?|ultra)\s?x?([3579])(?!\d)/g); if (cpu) w.cpu = cpu;
   const inch = after(/(\d{2}(?:\.\d)?)\s*-?(?:″|"|''|дюйм)/g); if (inch >= 11 && inch <= 34) w.inch = inch;
   return w;
 }
@@ -44,7 +44,7 @@ function set(l: Line, w: Want): string[] {
   if (w.inch && w.inch !== was.inch) { put(/\d{2}(?:,\d)?(?:–\d{2}(?:,\d)?)?″/, String(w.inch).replace('.', ',') + '″'); min.inch = w.inch - 0.5; out.push('экран ' + w.inch + '″' + (was.inch ? ' вместо ' + was.inch + '″' : '')); }
   if (w.ram && w.ram !== was.ram) { put(/\d+ ГБ ОЗУ/, w.ram + ' ГБ ОЗУ'); min.ram = w.ram; out.push('ОЗУ ' + w.ram + ' ГБ' + (was.ram ? ' вместо ' + was.ram + ' ГБ' : '')); }
   if (w.ssd && w.ssd !== was.ssd) { put(/SSD \d+ (?:ГБ|ТБ)/, 'SSD ' + size(w.ssd)); min.ssd = w.ssd; out.push('SSD ' + size(w.ssd) + (was.ssd ? ' вместо ' + size(was.ssd) : '')); }
-  if (w.cpu && w.cpu !== was.cpu) { s = /Core i\d/.test(s) ? s.replace(/(Core i|Ultra |Ryzen )\d/g, '$1' + w.cpu) : ['Core i' + w.cpu + ' / Ryzen ' + w.cpu, s].filter(Boolean).join(', '); min.cpu = w.cpu; out.push('процессор класса ' + w.cpu + (was.cpu ? ' вместо ' + was.cpu : '')); }
+  if (w.cpu && w.cpu !== was.cpu) { s = /Core i\d/.test(s) ? s.replace(/(Core i|Ultra |Ryzen )\d/g, '$1' + w.cpu) : [cpuName(w.cpu), s].filter(Boolean).join(', '); min.cpu = w.cpu; out.push('процессор класса ' + w.cpu + (was.cpu ? ' вместо ' + was.cpu : '')); }
   if (out.length) { l.spec = s; l.min = min; /* the guide price was for another configuration */ delete l.price; delete l.cur; l.note = [l.note, out.join(', ')].filter(Boolean).join(', '); }
   return out;
 }

@@ -12,11 +12,13 @@ const gi = (type: string, spec: string, min: Min = {}, extra = false): GradeItem
 /** A starting point to be edited: prices are left empty on purpose, they are taken from recent purchases. */
 export const grades0 = (): Grade[] => [
   { id: 'G1', name: 'Базовый', note: 'Работа в браузере и с документами', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i3 / Ryzen 3, 8 ГБ ОЗУ, SSD 256 ГБ, 14–15,6″', { cpu: 3, ram: 8, ssd: 256 }), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true)] },
-  { id: 'G2', name: 'Офисный', note: 'Офисные программы, CRM, видеозвонки', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i5 / Ryzen 5, 16 ГБ ОЗУ, SSD 512 ГБ, 14–15,6″ IPS', { cpu: 5, ram: 16, ssd: 512 }), gi('Монитор', '24″ IPS, Full HD', { inch: 23.5 }), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true), gi('Гарнитура', 'USB, шумоподавление', {}, true)] },
-  { id: 'G3', name: 'Специалист', note: 'Аналитика, бухгалтерия, инженерная поддержка', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i7 / Ryzen 7, 16 ГБ ОЗУ, SSD 512 ГБ, 14–16″ IPS', { cpu: 7, ram: 16, ssd: 512 }), gi('Монитор', '27″ IPS, QHD', { inch: 26.5 }), gi('Док-станция', 'USB-C, 2 монитора, Ethernet, PD 90 Вт', {}, true), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true)] },
-  { id: 'G4', name: 'Разработка и проектирование', note: 'Сборка, виртуальные машины, графика', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i7 / Ryzen 7, 32 ГБ ОЗУ, SSD 1 ТБ, 16″', { cpu: 7, ram: 32, ssd: 1000 }), gi('Монитор', '27″ IPS, QHD', { inch: 26.5 }), gi('Док-станция', 'USB-C, 2 монитора, Ethernet, PD 100 Вт', {}, true), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true)] },
-  { id: 'G5', name: 'Руководство и особые задачи', note: 'Мобильность, ИИ и большие данные', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i9 / Ultra 9 / Ryzen 9, 32 ГБ ОЗУ, SSD 1 ТБ, OLED', { cpu: 9, ram: 32, ssd: 1000 }), gi('Монитор', '27″ IPS, 4K', { inch: 26.5 }), gi('Док-станция', 'Thunderbolt, 2 монитора, PD 100 Вт', {}, true)] },
+  { id: 'G2', name: 'Офисный', note: 'Офисные программы, CRM, видеозвонки', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i5 / Core Ultra 5 / Ryzen 5, 16 ГБ ОЗУ, SSD 512 ГБ, 14–15,6″ IPS', { cpu: 5, ram: 16, ssd: 512 }), gi('Монитор', '24″ IPS, Full HD', { inch: 23.5 }), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true), gi('Гарнитура', 'USB, шумоподавление', {}, true)] },
+  { id: 'G3', name: 'Специалист', note: 'Аналитика, бухгалтерия, инженерная поддержка', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i7 / Core Ultra 7 / Ryzen 7, 16 ГБ ОЗУ, SSD 512 ГБ, 14–16″ IPS', { cpu: 7, ram: 16, ssd: 512 }), gi('Монитор', '27″ IPS, QHD', { inch: 26.5 }), gi('Док-станция', 'USB-C, 2 монитора, Ethernet, PD 90 Вт', {}, true), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true)] },
+  { id: 'G4', name: 'Разработка и проектирование', note: 'Сборка, виртуальные машины, графика', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i7 / Core Ultra 7 / Ryzen 7, 32 ГБ ОЗУ, SSD 1 ТБ, 16″', { cpu: 7, ram: 32, ssd: 1000 }), gi('Монитор', '27″ IPS, QHD', { inch: 26.5 }), gi('Док-станция', 'USB-C, 2 монитора, Ethernet, PD 100 Вт', {}, true), gi('Клавиатура и мышь', 'Комплект, русская раскладка', {}, true)] },
+  { id: 'G5', name: 'Руководство и особые задачи', note: 'Мобильность, ИИ и большие данные', pos: [], dept: [], dir: [], needs: [], items: [gi('Ноутбук', 'Core i9 / Core Ultra 9 / Ryzen 9, 32 ГБ ОЗУ, SSD 1 ТБ, OLED', { cpu: 9, ram: 32, ssd: 1000 }), gi('Монитор', '27″ IPS, 4K', { inch: 26.5 }), gi('Док-станция', 'Thunderbolt, 2 монитора, PD 100 Вт', {}, true)] },
 ];
+/** What a processor class means in shops: the same digit in every family. */
+export const cpuName = (n: number) => (n === 3 ? 'Core i3 / Core 3 / Ryzen 3' : `Core i${n} / Core Ultra ${n} / Ryzen ${n}`);
 export const gradeOf = (id?: string) => S.grades.find((g) => g.id === id);
 
 /** Best grade for the person: every criterion filled in for a grade has to match; more matches win. */
@@ -43,7 +45,7 @@ export function parseSpec(t?: string): Spec {
   const s = norm(t).replace(/,(\d)/g, '.$1').replace(/тб/g, 'tb').replace(/гб/g, 'gb');
   const gb = [...s.matchAll(/(\d+(?:\.\d+)?)\s*(tb|gb)/g)].map((m) => ({ v: Number(m[1]) * (m[2] === 'tb' ? 1000 : 1), at: m.index! }));
   const small = gb.filter((z) => z.v <= 96), big = gb.filter((z) => z.v >= 120);
-  const cpu = s.match(/\bi\s?([3579])\b|\bi([3579])-|ultra\s*([579])|ryzen\s*([3579])|core\s*([3579])\b/);
+  const cpu = s.match(/\bi\s?([3579])\b|\bi([3579])-|ultra\s*x?([3579])\b|ryzen\s*(?:ai\s*)?([3579])\b|core\s*([3579])\b|\bu([3579])[- ]\d{3}/);
   const inch = s.match(/(\d{2}(?:\.\d+)?)\s*(?:″|"|''|дюйм|inch)/);
   return { ram: small[0]?.v || 0, ssd: big[0]?.v || 0, cpu: Number(cpu?.slice(1).find(Boolean)) || 0, inch: Number(inch?.[1]) || 0 };
 }
