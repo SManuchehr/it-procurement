@@ -3,7 +3,7 @@
 import { clone, uid } from './util';
 import type { Account } from './store';
 
-export type Col = 'requests' | 'assets' | 'staff' | 'settings' | 'settings/org/templates' | 'suppliers' | 'rates' | 'files' | 'docs' | 'counters' | 'journal' | 'ledger' | 'budgets' | 'purchases' | 'archive' | 'roles' | 'rights' | 'checks' | `files/${string}/parts`;
+export type Col = 'requests' | 'assets' | 'staff' | 'settings' | 'settings/org/templates' | 'suppliers' | 'rates' | 'files' | 'docs' | 'counters' | 'journal' | 'ledger' | 'budgets' | 'purchases' | 'archive' | 'roles' | 'public' | 'rights' | 'checks' | `files/${string}/parts`;
 export type Doc = Record<string, any>;
 
 /** Message for the user; anything else is shown as a technical error. */

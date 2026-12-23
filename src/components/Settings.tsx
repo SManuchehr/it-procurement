@@ -11,6 +11,7 @@ import { can } from '../lib/roles';
 import { CURS } from '../lib/money';
 import { Confirm, tag } from './bits';
 import { Access, Copies, Journal, Rights, startTab } from './Admin';
+import { ActiveDirectory } from './ActiveDirectory';
 import { leave, mayLeave } from './nav';
 import { acts, btn, cx, fileBtn, head, lbl, note, panel, stack, tbl, tblBox } from '../ui';
 
@@ -25,8 +26,8 @@ function uploadTpl(id: string, f: File) {
   }).catch(() => toast('Не удалось прочитать файл'));
 }
 
-type Tab = 'org' | 'acc' | 'rights' | 'tpl' | 'copy' | 'log';
-const TABS: [Tab, string, () => boolean][] = [['org', 'Организация', () => true], ['acc', 'Доступ', () => can('access')], ['rights', 'Роли и права', () => true], ['tpl', 'Шаблоны документов', () => true], ['copy', 'Резервная копия', () => can('access')], ['log', 'Журнал', () => can('journal')]];
+type Tab = 'org' | 'acc' | 'ad' | 'rights' | 'tpl' | 'copy' | 'log';
+const TABS: [Tab, string, () => boolean][] = [['org', 'Организация', () => true], ['acc', 'Доступ', () => can('access')], ['rights', 'Роли и права', () => true], ['ad', 'Active Directory / LDAP', () => can('access')], ['tpl', 'Шаблоны документов', () => true], ['copy', 'Резервная копия', () => can('access')], ['log', 'Журнал', () => can('journal')]];
 let savedTab: Tab = 'org';
 
 export function Settings() {
@@ -45,7 +46,7 @@ export function Settings() {
       <nav className="flex gap-1 max-lg:flex-wrap lg:sticky lg:top-4 lg:flex-col" aria-label="Разделы настроек">{list.map(([k, l]) => <button key={k} type="button" aria-current={k === tab ? 'page' : undefined} className={cx('justify-start border-transparent px-3 text-left', k === tab ? 'bg-sel text-accink hover:bg-sel' : 'bg-transparent font-normal hover:bg-rule/50')} onClick={() => setTab(k)}>{l}</button>)}</nav>
       <div className="max-w-[980px]">
       {!adm && (tab === 'org' || tab === 'tpl') && <p className="mb-3 rounded-lg bg-waitbg px-4 py-2.5">Менять эти настройки может только администратор.</p>}
-      {tab === 'acc' ? <Access /> : tab === 'rights' ? <Rights /> : tab === 'copy' ? <Copies /> : tab === 'log' ? <Journal /> : null}
+      {tab === 'acc' ? <Access /> : tab === 'rights' ? <Rights /> : tab === 'ad' ? <ActiveDirectory /> : tab === 'copy' ? <Copies /> : tab === 'log' ? <Journal /> : null}
       {tab === 'org' && <form className={panel} onSubmit={async (e) => { e.preventDefault(); const v = Object.assign(clone(S.org), Object.fromEntries(Object.entries(o).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]))); if ((await saveSetting('org', v, 'Настройки сохранены')) !== undefined) leave.dirty = false; }}>
         <h2>Организация</h2>
         <p className={cx(note, 'mt-1 mb-4')}>Эти данные подставляются в шапку и подписи всех документов.</p>

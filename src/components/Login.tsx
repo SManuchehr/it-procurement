@@ -1,6 +1,7 @@
 // Sign-in screen: Google (popup, or in this tab), email and password, verification and no-access states.
 import { useEffect, useState, type ReactNode } from 'react';
-import { authMsg, emailSignIn, googlePopup, googleRedirect, logout, resendVerification, resetPassword, useGate } from '../lib/firebase';
+import { useAdConf } from '../lib/ad';
+import { adSignIn, authMsg, emailSignIn, googlePopup, googleRedirect, logout, resendVerification, resetPassword, useGate } from '../lib/firebase';
 import { btn, cx, note } from '../ui';
 import { Logo } from './Logo';
 
@@ -9,7 +10,7 @@ const Box = ({ children }: { children: ReactNode }) => (
 );
 
 export function Login() {
-  const g = useGate();
+  const g = useGate(), ad = useAdConf(), [login, setLogin] = useState(''), [secret, setSecret] = useState(''), [busy, setBusy] = useState(false), [other, setOther] = useState(false);
   const [err, setErr] = useState('');
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
@@ -28,7 +29,7 @@ export function Login() {
   if (g.phase === 'denied') return (
     <Box>
       <p>Вы вошли как <b>{g.email}</b>, но доступа к системе нет.</p>
-      <p className={note}>{g.pd ? 'База отклонила запрос: правила Firestore для приложения не опубликованы или в них ошибка (Firebase Console → Firestore Database → Rules).' : 'Попросите администратора добавить эту почту в «Настройки → Доступ».'}</p>
+      <p className={note}>{g.off ? g.off : g.pd ? 'База отклонила запрос: правила Firestore для приложения не опубликованы или в них ошибка (Firebase Console → Firestore Database → Rules).' : 'Попросите администратора добавить эту почту в «Настройки → Доступ».'}</p>
       <p className="mt-2 mb-0 text-2xs text-mute">Проверка: {g.diag}</p>
       <button type="button" onClick={logout}>Выйти</button>
     </Box>
@@ -42,8 +43,16 @@ export function Login() {
   };
   return (
     <Box>
-      <p className="text-mute">Войдите, чтобы открыть систему. Доступ выдаёт администратор.</p>
-      <button type="button" className={cx(btn.hot, 'min-h-11')} onClick={popup}>Войти через Google</button>
+      <p className="text-mute">{ad.on && !other ? 'Войдите с логином и паролем от рабочего компьютера.' : ad.on ? 'Запасной вход: только для тех, чей доступ не связан с корпоративным логином.' : 'Войдите, чтобы открыть систему. Доступ выдаёт администратор.'}</p>
+      {ad.on && !other && <form className="flex flex-col gap-2.5" onSubmit={async (e) => { e.preventDefault(); setBusy(true); setErr(''); try { await adSignIn(login.trim(), secret); } catch (x: any) { setErr(x?.code ? authMsg(x) : x.message); } finally { setSecret(''); setBusy(false); } }}>
+        <label className="flex flex-col gap-1 text-xs font-medium text-mute">Корпоративный логин<input autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={login} onChange={(e) => setLogin(e.target.value)} /></label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-mute">Пароль<input type="password" autoComplete="current-password" required value={secret} onChange={(e) => setSecret(e.target.value)} /></label>
+        <button type="submit" className={cx(btn.hot, 'min-h-11 justify-center')} disabled={busy}>{busy ? 'Проверяю…' : 'Войти'}</button>
+      </form>}
+      {ad.on && !other && <><p className="m-0 min-h-[1.2em] text-accink" role="alert">{err}</p><button type="button" className={cx(btn.link, 'self-start')} onClick={() => { setErr(''); setOther(true); }}>Другой способ входа</button></>}
+      {(!ad.on || other) && <>
+      {ad.on && <button type="button" className={cx(btn.link, 'self-start')} onClick={() => { setErr(''); setOther(false); }}>Войти по корпоративному логину</button>}
+      <button type="button" className={cx(!ad.on && btn.hot, 'min-h-11 justify-center')} onClick={popup}>Войти через Google</button>
       <button type="button" className={cx(btn.link, 'justify-center self-center')} onClick={redir}>Окно не открывается? Войти через Google в этой вкладке</button>
       <div className="mt-1.5 flex items-center gap-2.5 text-xs text-mute before:flex-1 before:border-t before:border-t-rule before:content-[''] after:flex-1 after:border-t after:border-t-rule after:content-['']">или по почте и паролю</div>
       <form className="flex flex-col gap-2.5" onSubmit={(e) => { e.preventDefault(); emailSignIn(email.trim(), pw).catch((x) => setErr(authMsg(x))); }}>
@@ -57,6 +66,7 @@ export function Login() {
         resetPassword(em).then(() => setErr('Если такая учётная запись есть, письмо для смены пароля отправлено')).catch((x) => setErr(authMsg(x)));
       }}>Забыли пароль?</button>
       <p className="m-0 min-h-[1.2em] text-accink" role="alert">{err}</p>
+      </>}
     </Box>
   );
 }

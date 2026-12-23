@@ -135,3 +135,13 @@ test('каждая роль читает всё, что загружает пр�
   const n = await as('editor', (t) => ops.addAssets(t, { type: 'Монитор', acc: '2026-12-23' }, ['Z'])); expect(n).toHaveLength(1);
   await as('admin', async (t) => { t.put('settings', 'org', { ...S.org, name: 'N' }); }); await denied(as('fin', async (t) => { await t.get('budgets', 'x'); t.put('settings', 'org', { ...S.org, name: 'M' }); }));
 });
+
+test('Active Directory: привязанный к AD входит только корпоративным логином, журнал пишет только шлюз', async () => {
+  const m = mail('viewer'), ad = env.authenticatedContext('viewer', { email: m, email_verified: true, ad: true }).firestore() as any, google = fs('viewer');
+  await raw(async (set) => { await set('roles/' + m, { role: 'viewer', dept: '', ad: { login: 'v' } }); await set('public/login', { url: 'https://x.test', on: true }); await set('requests/q', { dept: 'Склад', empMail: 'x' }); await set('adlog/a', { kind: 'login' }); });
+  await getDoc(doc(ad, 'requests/q')); await denied(getDoc(doc(google, 'requests/q'))); await getDoc(doc(google, 'roles/' + m)); await getDoc(doc(fs('editor'), 'requests/q'));
+  await raw((set) => set('public/login', { url: 'https://x.test', on: false })); await getDoc(doc(google, 'requests/q'));
+  await raw((set) => set('roles/' + m, { role: '', was: 'viewer', off: 'x', ad: { login: 'v' } })); await denied(getDoc(doc(ad, 'requests/q'))); await setDoc(doc(fs('sysadmin'), 'roles/' + m), { role: 'emp', ad: { login: 'v' }, pin: true });
+  await getDoc(doc(env.unauthenticatedContext().firestore() as any, 'public/login')); await only(['admin'], (u) => setDoc(doc(fs(u), 'public/login'), { url: 'https://y.test', on: true }));
+  await only(['admin', 'sysadmin'], (u) => getDoc(doc(fs(u), 'adlog/a'))); for (const u of all) await denied(setDoc(doc(fs(u), 'adlog/b'), { kind: 'login', ok: true }));
+});

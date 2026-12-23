@@ -10,7 +10,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signed() { return request.auth != null && request.auth.token.email_verified == true; }
+    function known() { return request.auth != null && request.auth.token.email_verified == true; }
+    // Кто привязан к Active Directory, входит только корпоративным логином, пока интеграция включена.
+    // Отметку ad в пропуск ставит шлюз после проверки пароля в AD, подделать её нельзя. Остальные записи — аварийный доступ.
+    function signed() { return known() && (request.auth.token.get('ad', false) || !('ad' in me()) || get(/databases/$(database)/documents/public/login).data.on != true); }
     function email() { return request.auth.token.email.lower(); }
     function me() { return get(/databases/$(database)/documents/roles/$(email())).data; }
     function hasRole(L) { return signed() && me().role in L; }
@@ -48,7 +51,7 @@ service cloud.firestore {
     // Сотрудник: только записи на свою почту.
     function own(mail) { return anyRole() && mail == email(); }
     // Роль, которая сама раздаёт доступ: её назначает и снимает только суперадминистратор.
-    function strong(r) { return r == 'admin' || (exists(/databases/$(database)/documents/rights/$(r)) ? 'access' in get(/databases/$(database)/documents/rights/$(r)).data.acts : r == 'sysadmin'); }
+    function strong(r) { return r == 'admin' || (r != '' && exists(/databases/$(database)/documents/rights/$(r)) ? 'access' in get(/databases/$(database)/documents/rights/$(r)).data.acts : r == 'sysadmin'); }
 
     function N() { return request.resource.data; }
     function O() { return resource.data; }
@@ -62,8 +65,13 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/journal/$(N().op));
     }
 
+    // Адрес шлюза AD нужен до входа, секретов здесь нет.
+    match /public/login { allow read: if true; allow write: if boss(); }
+    // Журнал входов и синхронизаций пишет только шлюз.
+    match /adlog/{id} { allow read: if access(); }
+
     match /roles/{id} {
-      allow read: if signed() && (id == email() || access());
+      allow read: if known() && (id == email() || access());
       allow create: if id != email() && (boss() || (access() && !strong(N().role)));
       allow update: if id != email() && (boss() || (access() && !strong(N().role) && !strong(O().role)));
       allow delete: if id != email() && (boss() || (access() && !strong(O().role)));

@@ -25,7 +25,9 @@ export function Access() {
     const email = f.email.trim().toLowerCase();
     const x = await sure({ title: edit ? 'Изменить доступ?' : 'Дать доступ?', rows: [['Почта', email], ['Роль', roleName(f.role)], ['Подразделение', byDept ? f.dept : '']], ok: edit ? 'Изменить доступ' : 'Дать доступ' }, () => act(async (t) => {
       need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email), 'Введите почту'); need(email !== me?.email, 'Свою роль изменить нельзя: можно потерять доступ'); need(!byDept || f.dept?.trim(), 'Укажите подразделение: эта роль видит только его');
-      await t.get('roles', email); t.put('roles', email, { role: f.role, dept: byDept ? f.dept!.trim() : '', name: f.name?.trim() || '' }); t.note('Доступ', email + ': ' + roleName(f.role));
+      const was = await t.get('roles', email) as Acc | undefined;
+      // The link with AD stays; a role chosen here is no longer changed by groups.
+      t.put('roles', email, { role: f.role, dept: byDept || was?.ad ? (f.dept || '').trim() : '', name: f.name?.trim() || '', ...(was?.ad ? { ad: was.ad, pin: true } : {}) }); t.note('Доступ', email + ': ' + roleName(f.role));
     }, edit ? 'Доступ изменён' : 'Доступ выдан: ' + email + '. Отправьте человеку ссылку на сайт'));
     if (x !== undefined) { setF(NEW); setEdit(false); }
   };
@@ -34,7 +36,7 @@ export function Access() {
       <form className={panel} onSubmit={(e) => { e.preventDefault(); save(); }}>
         <h2>{edit ? 'Изменить доступ' : 'Дать доступ'}</h2>
         <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3.5 max-sm:grid-cols-1">
-          <L t="Почта Google" req><input type="email" required value={f.email} disabled={edit} onChange={(e) => setF({ ...f, email: e.target.value })} /></L><L t="Имя (для журнала)"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
+          <L t="Почта" req><input type="email" required value={f.email} disabled={edit} onChange={(e) => setF({ ...f, email: e.target.value })} /></L><L t="Имя (для журнала)"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></L>
           <L t="Роль" req><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{list.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></L>
           {byDept && <L t="Подразделение" req><Combo required list="dl-depts" value={f.dept || ''} onChange={(dept) => setF({ ...f, dept })} /></L>}
 
@@ -44,8 +46,8 @@ export function Access() {
       </form>
       <div className={tblBox}><table className={cx(tbl, stack)}><thead><tr><th>Кто</th><th>Роль</th><th /></tr></thead><tbody>
         {S.acc === null ? <tr><td colSpan={3}>{me ? 'Загрузка…' : 'В локальном режиме входа нет, поэтому и список доступа пуст.'}</td></tr> : A.map((a) => { const own = a.email === me?.email, may = !own && (boss || !strong(a.role)); return (
-          <tr key={a.email}><td data-l="Кто"><span>{a.name || a.email}{own && ' (вы)'}{a.name && <span className={cx(note, 'block')}>{a.email}</span>}</span></td><td data-l="Роль"><span>{roles()[a.role] || 'Роль удалена: доступа нет'}{a.dept && <span className={cx(note, 'block')}>{a.dept}</span>}</span></td>
-            <td data-l="">{may && <span className="flex gap-1.5"><button type="button" onClick={() => { setF({ ...NEW, ...a }); setEdit(true); scrollTo(0, 0); }}>Изменить</button><Confirm className={btn.warn} ask="Убрать доступ?" text={a.email + ' больше не сможет войти в систему.'} ok="Убрать доступ" onConfirm={() => act(async (t) => { t.del('roles', a.email); t.note('Доступ', a.email + ': доступ убран'); }, 'Доступ убран')}>Убрать</Confirm></span>}</td></tr>); })}
+          <tr key={a.email}><td data-l="Кто"><span>{a.name || a.email}{own && ' (вы)'}{a.name && <span className={cx(note, 'block')}>{a.email}</span>}</span></td><td data-l="Роль"><span>{a.off ? <span className={tag.red}>Доступ закрыт: {a.off}</span> : roles()[a.role] || 'Роль удалена: доступа нет'}{a.dept && <span className={cx(note, 'block')}>{a.dept}</span>}{a.ad && <span className={cx(note, 'block')}>AD: {a.ad.login}{a.off ? '' : a.pin ? ', роль выбрана вручную' : a.ad.groups?.length ? ', группа ' + a.ad.groups[0] : ''}</span>}</span></td>
+            <td data-l="">{may && <span className="flex gap-1.5"><button type="button" onClick={() => { setF({ ...NEW, ...a, role: a.role || a.was || NEW.role }); setEdit(true); scrollTo(0, 0); }}>Изменить</button>{a.ad && a.pin && !a.off && <button type="button" title="Роль снова будет зависеть от группы AD, со следующей синхронизации" onClick={() => act(async (t) => { const w = await t.get('roles', a.email) as Acc; const { pin: _p, email: _e, ...x } = w; t.put('roles', a.email, x); t.note('Доступ', a.email + ': роль снова по группам AD'); }, 'Роль обновится при следующей синхронизации')}>По группам AD</button>}<Confirm className={btn.warn} ask="Убрать доступ?" text={a.email + (a.ad ? ' потеряет доступ, но сможет войти снова, пока состоит в разрешённой группе AD. Чтобы закрыть доступ совсем, уберите человека из группы.' : ' больше не сможет войти в систему.')} ok="Убрать доступ" onConfirm={() => act(async (t) => { t.del('roles', a.email); t.note('Доступ', a.email + ': доступ убран'); }, 'Доступ убран')}>Убрать</Confirm></span>}</td></tr>); })}
       </tbody></table></div>
     </div>
   );

@@ -1,0 +1,25 @@
+{
+  "name": "itp-ad-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sign-in to IT Procurement with an Active Directory account (LDAPS), and synchronisation of roles.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0",
+    "ldapts": "^9.3.11"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "ldapjs": "^3.0.7",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -2,15 +2,16 @@
 import { useSyncExternalStore } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, onAuthStateChanged, getRedirectResult, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
-  signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, type Auth, type User,
+  connectAuthEmulator, getAuth, onAuthStateChanged, getRedirectResult, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+  signInWithEmailAndPassword, signInWithCustomToken, setPersistence, browserSessionPersistence, sendPasswordResetEmail, sendEmailVerification, signOut, type Auth, type User,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, onSnapshot, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, where,
+  connectFirestoreEmulator, getFirestore, collection, doc, onSnapshot, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, where,
   type Firestore, type QueryConstraint,
 } from 'firebase/firestore';
 import { attachShared, emit, fill, fillSetting, S, setMode, toast, type Account } from './store';
 import type { Db, Doc } from './db';
+import { adConf, ask, setAdConf, watchSession, type AdLog } from './ad';
 import { can, isBase, roleDef, scopeOf } from './roles';
 
 export interface FbConfig { apiKey: string; authDomain: string; projectId: string; storageBucket?: string; messagingSenderId?: string; appId: string; prefix?: string }
@@ -19,7 +20,7 @@ export type Gate =
   | { phase: 'loading' }
   | { phase: 'form'; err: string }
   | { phase: 'unverified'; email: string; err: string }
-  | { phase: 'denied'; email: string; pd: boolean; diag: string }
+  | { phase: 'denied'; email: string; pd: boolean; diag: string; off?: string }
   | { phase: 'in' };
 
 let gate: Gate = { phase: 'loading' };
@@ -27,7 +28,7 @@ const subs = new Set<() => void>();
 const setGate = (g: Gate) => { gate = g; for (const f of subs) f(); };
 export const useGate = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => gate);
 
-let auth: Auth;
+let auth: Auth, base: Firestore, prefix = '';
 let user: User | null = null;
 
 const MSG: Record<string, string> = {
@@ -47,6 +48,14 @@ export const googlePopup = () => signInWithPopup(auth, gprov()).catch((e) => {
   throw e;
 });
 export const emailSignIn = (email: string, pw: string) => signInWithEmailAndPassword(auth, email, pw);
+/** Corporate login: the gateway checks it in Active Directory. The session lives until the browser is closed. */
+export async function adSignIn(login: string, password: string) {
+  const { token } = await ask<{ token: string }>('/login', { login, password });
+  await setPersistence(auth, browserSessionPersistence); await signInWithCustomToken(auth, token);
+}
+/** Request to the gateway on behalf of the administrator. */
+export const adAsk = async <R,>(path: string, body?: unknown, url?: string) => ask<R>(path, body, await user!.getIdToken(), 90000, url);
+export const adLogs = async (n = 300): Promise<AdLog[]> => (await getDocs(query(collection(base, prefix + 'adlog'), orderBy('ts', 'desc'), limit(n)))).docs.map((d) => { const x = d.data(); return { ...x, id: d.id, at: x.ts?.toDate?.().toISOString() || '' } as AdLog; });
 export const resetPassword = (email: string) => sendPasswordResetEmail(auth, email);
 export const resendVerification = () => (user ? sendEmailVerification(user) : Promise.resolve());
 export const logout = () => signOut(auth).then(() => location.reload());
@@ -111,7 +120,11 @@ export function listen(db: Firestore, pre: string, me: Account) {
 /** Sign in, check the role, and start loading once the user has access. */
 export function connectFirebase(C: FbConfig) {
   const app = initializeApp(C, 'itp'), db = getFirestore(app), pre = C.prefix || '';
-  auth = getAuth(app); auth.languageCode = 'ru';
+  auth = getAuth(app); auth.languageCode = 'ru'; base = db; prefix = pre;
+  // Training stand (npm run dev:ad): never part of the published build.
+  if (import.meta.env.DEV && import.meta.env.VITE_EMU) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); connectFirestoreEmulator(db, '127.0.0.1', 8787); }
+  // Not waited for: without it the screen offers the usual ways to sign in.
+  const pub = getDoc(doc(db, pre + 'public', 'login')).then((s) => setAdConf(s.data()), () => {});
   let redirErr = '', started = false;
   const rr = getRedirectResult(auth).catch((e) => { redirErr = authMsg(e); });
   onAuthStateChanged(auth, async (u) => {
@@ -122,10 +135,16 @@ export function connectFirebase(C: FbConfig) {
     const em = (u.email || '').toLowerCase(); let a: Doc = {}, diag = '';
     try { const r = await getDoc(doc(db, pre + 'roles', em)); a = r.exists() ? r.data() : {}; diag = r.exists() ? 'роль «' + a.role + '»' : 'записи нет'; }
     catch (e: any) { diag = e.code || e.message; }
+    if (a.off || (a.ad && !(await u.getIdTokenResult()).claims.ad)) {
+      await pub; if (a.off || adConf().on) { setGate({ phase: 'denied', email: em, pd: false, diag: a.off || 'вход не через корпоративный логин', off: a.off ? 'Доступ закрыт. Обратитесь к администратору.' : 'Ваш доступ привязан к корпоративному логину. Выйдите и войдите с логином и паролем от компьютера.' }); return; }
+    }
     let rights: [string, Doc][] = [];
     if (a.role) try { rights = (await getDocs(collection(db, pre + 'rights'))).docs.map((d) => [d.id, d.data()]); } catch { /* the rules of the former version do not know this collection: built-in rights work */ }
     if (!isBase(a.role) && !rights.some(([id]) => id === a.role)) { setGate({ phase: 'denied', email: em, pd: /permission-denied/.test(diag), diag }); return; }
     started = true;
+    const tk = await u.getIdTokenResult(); if (tk.claims.ad) { await pub; watchSession(Number(tk.claims.auth_time) * 1000, logout); }
+    // Access taken away while the page is open: the server refuses at once, the page follows.
+    onSnapshot(doc(db, pre + 'roles', em), (s) => { const r = s.data()?.role || ''; if (!s.metadata.fromCache && r !== a.role) { if (r) toast('Вашу роль изменили. Обновите страницу', 15000); else location.reload(); } }, () => {});
     S.me = { email: em, name: a.name || u.displayName || em, role: a.role, dept: a.dept || '' };
     attachShared(fireDb(db, () => S.me, pre), async (p) => { const s = await getDoc(doc(db, pre + p)); return s.exists() ? { ...s.data(), id: s.id } : undefined; },
       async (c, f, v) => (await getDocs(f ? query(collection(db, pre + c), where(f, '==', v)) : collection(db, pre + c))).docs.map((d) => ({ ...d.data(), id: d.id } as Doc)));

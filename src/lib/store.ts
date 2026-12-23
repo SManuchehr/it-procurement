@@ -9,7 +9,11 @@ import type { Check } from './stocktake';
 import { upgradeAll } from './migrate';
 import { scopeOf, type RoleDef } from './roles';
 
-export interface Access { email: string; role: string; dept?: string; name?: string }
+export interface Access {
+  email: string; role: string; dept?: string; name?: string;
+  /** Link with Active Directory, kept by the gateway. pin: the role was chosen by hand; off: why AD closed the access; was: the role before that. */
+  ad?: { login: string; title?: string; empId?: string; manager?: string; groups?: string[]; last?: string }; pin?: boolean; off?: string; was?: string;
+}
 export interface Account { email: string; name: string; role: string; dept?: string }
 
 const EMPTY = () => ({

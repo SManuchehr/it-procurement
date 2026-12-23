@@ -1,0 +1,34 @@
+[Unit]
+Description=IT Procurement: Active Directory gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=itp-gateway
+Group=itp-gateway
+EnvironmentFile=/etc/itp-gateway/gateway.env
+WorkingDirectory=/opt/itp-gateway
+ExecStart=/usr/bin/env node src/main.ts
+Restart=on-failure
+RestartSec=5
+UMask=0077
+StateDirectory=itp-gateway
+StateDirectoryMode=0700
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
