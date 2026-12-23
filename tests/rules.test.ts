@@ -124,7 +124,7 @@ test('каждая роль читает всё, что загружает пр�
   for (const u of ['admin', 'sysadmin', 'head', 'editor', 'it', 'store', 'buyer', 'fin', 'emp', 'viewer', 'hr']) {
     const c = (n: string) => collection(fs(u), n), on = (a: string) => MATRIX[a as 'all'].includes(u), L: Promise<unknown>[] = ['org', 'dicts', 'grades'].map((k) => getDoc(doc(fs(u), 'settings/' + k)));
     L.push(getDocs(c('settings/org/templates')), getDoc(doc(fs(u), 'roles/' + u + '@test.tj')), getDocs(c('rights')));
-    if (on('all')) L.push(...['requests', 'assets', 'staff'].map((n) => getDocs(c(n))));
+    if (on('all')) L.push(...['requests', 'assets', 'staff', 'checks'].map((n) => getDocs(c(n))));
     else if (u === 'head') L.push(...['requests', 'assets', 'staff'].map((n) => getDocs(query(c(n), where('dept', '==', 'Продажи'))))); else L.push(getDocs(query(c('requests'), where('empMail', '==', 'emp@test.tj'))), getDocs(query(c('assets'), where('hmail', '==', 'emp@test.tj'))));
     if (on('commerce')) L.push(...['purchases', 'budgets', 'suppliers', 'rates', 'ledger'].map((n) => getDocs(c(n))), getDocs(query(c('docs'), where('ref', '==', 'x'))));
     if (on('journal')) L.push(getDocs(query(c('journal'), orderBy('at', 'desc'), limit(400))));

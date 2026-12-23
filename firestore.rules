@@ -108,6 +108,14 @@ service cloud.firestore {
       allow delete: if removes() && O().get('status', 'Свободно') == 'Свободно';
     }
 
+    // Инвентаризация: отметки ставит склад и IT, начинает и заканчивает склад. Законченную изменить и удалить нельзя.
+    match /checks/{id} {
+      allow read: if staff();
+      allow create: if mine() && ((stock() && N().rev == 1 && N().status == 'open') || (boss() && N().restored == true));
+      allow update: if mine() && next() && O().status == 'open' && keeps('no') && keeps('year') && keeps('scope') && keeps('from') && keeps('name')
+        && (stock() ? N().status in ['open', 'done', 'cancelled'] : (hands() && N().status == 'open'));
+    }
+
     match /staff/{id} {
       allow read: if staff() || myDept();
       allow create: if (people() || hiring()) && mine();

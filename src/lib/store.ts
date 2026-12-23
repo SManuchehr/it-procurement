@@ -5,6 +5,7 @@ import { clone } from './util';
 import { decode, memoryDb, runOp, Stop, T, type Db, type Doc } from './db';
 import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Ledger, type Org, type Person, type Purchase, type Rate, type Req, type Supplier, type Tpl } from './model';
 import type { Grade } from './grades';
+import type { Check } from './stocktake';
 import { upgradeAll } from './migrate';
 import { scopeOf, type RoleDef } from './roles';
 
@@ -13,7 +14,7 @@ export interface Account { email: string; name: string; role: string; dept?: str
 
 const EMPTY = () => ({
   reqs: {} as Record<string, Req>, assets: {} as Record<string, Asset>, staff: {} as Record<string, Person>, tpl: {} as Record<string, Tpl>,
-  purs: {} as Record<string, Purchase>, buds: {} as Record<string, Budget>, ledger: {} as Record<string, Ledger>, sups: {} as Record<string, Supplier>, rates: {} as Record<string, Rate>, journal: {} as Record<string, Journal>, rights: {} as Record<string, RoleDef>,
+  purs: {} as Record<string, Purchase>, buds: {} as Record<string, Budget>, ledger: {} as Record<string, Ledger>, sups: {} as Record<string, Supplier>, rates: {} as Record<string, Rate>, journal: {} as Record<string, Journal>, rights: {} as Record<string, RoleDef>, checks: {} as Record<string, Check>,
 });
 export const S = {
   org: clone(ORG0) as Org, dict: clone(DICT0) as Dict, grades: [] as Grade[],
@@ -84,7 +85,7 @@ export const delTpl = (id: string, msg: string) => act(async (t) => { t.del('set
 
 /* ---------- filling the state ---------- */
 /** Collections and the part of the state they fill. */
-export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights']];
+export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights'], ['checks', 'checks']];
 /** Raw records as they came, kept to convert old ones once everything has arrived. */
 export const rawReqs: { requests: Record<string, Doc>; assets: Record<string, Doc> } = { requests: {}, assets: {} };
 export function fill(col: string, docs: [string, Doc][]) {

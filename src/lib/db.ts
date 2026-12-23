@@ -3,7 +3,7 @@
 import { clone, uid } from './util';
 import type { Account } from './store';
 
-export type Col = 'requests' | 'assets' | 'staff' | 'settings' | 'settings/org/templates' | 'suppliers' | 'rates' | 'files' | 'docs' | 'counters' | 'journal' | 'ledger' | 'budgets' | 'purchases' | 'archive' | 'roles' | 'rights' | `files/${string}/parts`;
+export type Col = 'requests' | 'assets' | 'staff' | 'settings' | 'settings/org/templates' | 'suppliers' | 'rates' | 'files' | 'docs' | 'counters' | 'journal' | 'ledger' | 'budgets' | 'purchases' | 'archive' | 'roles' | 'rights' | 'checks' | `files/${string}/parts`;
 export type Doc = Record<string, any>;
 
 /** Message for the user; anything else is shown as a technical error. */
@@ -17,7 +17,7 @@ const PLAIN: Record<string, string[]> = {
   staff: ['rev', 'dept'], settings: [],
 };
 /** Records with a version number: a stale copy cannot replace a newer one. */
-const REV = ['requests', 'assets', 'staff', 'budgets', 'purchases'];
+const REV = ['requests', 'assets', 'staff', 'budgets', 'purchases', 'checks'];
 const JSONED = (c: string) => c in PLAIN || c === 'settings/org/templates';
 
 export function encode(col: string, o: Doc, by: string): Doc {

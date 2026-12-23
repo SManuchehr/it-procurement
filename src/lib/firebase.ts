@@ -98,6 +98,8 @@ export function listen(db: Firestore, pre: string, me: Account) {
   // Rights decide what is loaded, so a change of one's own rights needs a fresh start of the page.
   const mine = () => roleDef(me.role).acts.slice().sort().join(), had = mine();
   onSnapshot(collection(db, pre + 'rights'), (s) => { fill('rights', s.docs.map((d) => [d.id, d.data()])); if (mine() !== had) toast('Ваши права изменили. Обновите страницу, чтобы они заработали полностью', 15000); emit(); }, () => {});
+  // Not waited for: without the new rules the rest of the application works as before.
+  if (all) onSnapshot(collection(db, pre + 'checks'), (s) => { fill('checks', s.docs.map((d) => [d.id, d.data()])); emit(); }, () => {});
   if (all) { col('requests'); col('assets'); col('staff'); }
   else if (head) { const own = where('dept', '==', me.dept || '-'); col('requests', own); col('assets', own); col('staff', own); }
   else { col('requests', where('empMail', '==', me.email)); col('assets', where('hmail', '==', me.email)); }

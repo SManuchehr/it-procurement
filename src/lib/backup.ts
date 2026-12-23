@@ -10,7 +10,7 @@ const strip = (m: Record<string, any>) => Object.fromEntries(Object.entries(m).m
 export const backup = () => ({
   app: 'it-procurement', v: 4, at: new Date().toISOString(), old: S.legacy, org: S.org, dict: S.dict, grades: S.grades, posGrade: S.posGrade,
   reqs: S.legacy ? strip(rawReqs.requests) : S.reqs, assets: S.legacy ? strip(rawReqs.assets) : S.assets, staff: S.staff, tpl: S.tpl,
-  purs: S.purs, buds: S.buds, ledger: S.ledger, sups: S.sups, rates: S.rates, journal: S.journal, rights: S.rights,
+  purs: S.purs, buds: S.buds, ledger: S.ledger, sups: S.sups, rates: S.rates, journal: S.journal, rights: S.rights, checks: S.checks,
 });
 
 /** The state plus what is not kept in it: the whole journal, versions of documents, offer files, originals of version 3. */
@@ -75,7 +75,7 @@ export async function loadCopy(j: any, tick: (n: number, all: number) => void) {
   const L: [string, Step][] = [], over = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) L.push([col + '/' + id, async (t) => { await t.get(col, id); t.put(col, id, clone(o)); if (col === 'assets') t.note('Из копии', o.inv); }]); };
   const add = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) L.push([col + '/' + id, async (t) => { if (await t.get(col, id)) return; const x = { ...clone(o), restored: true }; delete x.ts; t.put(col, id, x); }]); };
   over('assets', j.assets); over('requests', j.reqs); over('staff', j.staff); over('settings/org/templates', j.tpl); over('suppliers', j.sups); over('rights', j.rights);
-  add('rates', j.rates); add('ledger', j.ledger); add('budgets', j.buds); add('purchases', j.purs); add('journal', j.journal);
+  add('rates', j.rates); add('ledger', j.ledger); add('budgets', j.buds); add('purchases', j.purs); add('checks', j.checks); add('journal', j.journal);
   add('docs', j.docs); add('archive', j.archive);
   for (const [id, { body, ...f }] of Object.entries<any>(j.files || {})) L.push(['files/' + id, async (t) => { if (await t.get('files', id)) return; t.put('files', id, f); (body as string[]).forEach((b, i) => t.put(`files/${id}/parts`, String(i), { b })); }]);
   for (const [id, v] of [['org', j.org], ['dicts', j.dict], ['grades', j.grades?.length ? { list: j.grades, pos: j.posGrade || {} } : null]] as [string, any][]) if (v) L.push(['settings/' + id, async (t) => { t.put('settings', id, clone(v)); }]);
