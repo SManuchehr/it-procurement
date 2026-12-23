@@ -19,8 +19,8 @@ export function qr(url: string): boolean[][] {
   q.make(); const n = q.getModuleCount();
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => q.isDark(r, c)));
 }
-/** White field for the mark in the centre, in modules: about 7% of the code, level H restores up to 30%. */
-export const MARK = { w: 13, h: 9 }, QUIET = 4;
+/** White field for the mark in the centre, in modules: about 11% of the code, level H restores up to 30%. */
+export const MARK = { w: 17, h: 11 }, QUIET = 4;
 
 /** Places on the label, in dots. */
 export function layout(n: number, o: LabelOpt, extra: number) {
@@ -47,7 +47,7 @@ export function drawLabel(a: Asset, o: LabelOpt): { canvas: HTMLCanvasElement; m
   line(BRAND, g.top, g.title, true);
   const x0 = g.x + QUIET * g.mod, y0 = g.y + QUIET * g.mod;
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (M[r][k]) c.fillRect(x0 + k * g.mod, y0 + r * g.mod, g.mod, g.mod);
-  const mx = x0 + ((n - MARK.w) / 2) * g.mod, my = y0 + ((n - MARK.h) / 2) * g.mod, k = Math.min(((MARK.w - 2) * g.mod) / 305, ((MARK.h - 2) * g.mod) / 175);
+  const mx = x0 + ((n - MARK.w) / 2) * g.mod, my = y0 + ((n - MARK.h) / 2) * g.mod, k = Math.min(((MARK.w - 1) * g.mod) / 305, ((MARK.h - 1) * g.mod) / 175);
   c.fillStyle = '#fff'; c.fillRect(mx, my, MARK.w * g.mod, MARK.h * g.mod); c.fillStyle = '#000';
   c.save(); c.translate(mx + (MARK.w * g.mod - 305 * k) / 2, my + (MARK.h * g.mod - 175 * k) / 2); c.scale(k, k); for (const p of LOGO_PATHS) c.fill(new Path2D(p)); c.restore();
   let y = g.y + g.side; line(a.inv, y, g.num); y += g.num; for (const t of extra) { y += g.gap; line(t, y, g.small); y += g.small; }
