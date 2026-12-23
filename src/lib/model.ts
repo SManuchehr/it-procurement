@@ -41,6 +41,8 @@ export interface Req {
   exc?: '' | 'wait' | 'ok'; excWhy?: string;
   lines: Line[]; eta?: string;
   src?: '' | 'hr';
+  /** Taken into work by itself from the HR table, and nobody has touched it since: HR may still correct it. */
+  auto?: boolean;
   /** Made from an offer by HR: the notes, the set worked out from them and what NavTech has to read themselves. */
   hire?: { note: string; lines: Line[]; rest: string[]; staff?: string; order?: string; orderDate?: string };
   prep?: StageData; issue?: StageData;

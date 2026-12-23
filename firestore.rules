@@ -78,11 +78,19 @@ service cloud.firestore {
     match /requests/{id} {
       allow read: if staff() || myDept() || own(O().empMail);
       allow create: if mine() && (boss() || (N().rev == 1 && N().v == 2 && N().creator == email() && N().get('exc', '') == ''
-        && N().status == 'На проверке' && (creates() || (hiring() && N().get('src', '') == 'hr')) && (staff() || inDept(N().dept))));
+        && ((N().status == 'На проверке' && (creates() || (hiring() && N().get('src', '') == 'hr')) && (staff() || inDept(N().dept)))
+          // Строка таблицы HR идёт в работу без проверки.
+          || (N().status == 'В работе' && N().get('auto', false) == true && N().get('src', '') == 'hr' && hiring() && staff()))));
       allow update: if mine() && next() && (!('creator' in O()) || keeps('creator'))
         // Исключение из грейда подтверждает только тот, у кого есть это право.
         && (N().get('exc', '') != 'ok' || O().get('exc', '') == 'ok' || may('exc', ['sysadmin'])) && (
-        boss()
+        // Свою заявку HR исправляет или отзывает до принятия; принятую без проверки — пока её никто не тронул: любое действие NavTech снимает отметку auto.
+        // Стоит первой и начинается с простых сравнений: на одну проверку даётся не больше 1000 выражений.
+        (O().get('src', '') == 'hr' && O().get('creator', '') == email() && keeps('src') && N().get('exc', '') == ''
+            && (O().status in ['На проверке', 'На доработке'] || (O().status == 'В работе' && O().get('auto', false) == true))
+            && (N().status in ['На проверке', 'Отозвана'] || (N().status == 'В работе' && N().get('auto', false) == true && O().status != 'На доработке'))
+            && hiring() && staff())
+        || boss()
         || (process() && 'status' in O())
         || (O().status in ['В работе', 'В эксплуатации'] && keeps('dept') && keeps('empMail')
             && ((keeps('status') && (hands() || buying() || finance() || reserving() || may('exc', ['sysadmin'])))

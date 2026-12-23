@@ -171,6 +171,20 @@ test('HR не принимает заявки, не трогает склад и
   await as('hr', (t) => ops.decideReq(t, r.id, 'Отозвана')); expect(R(r.id).status).toBe('Отозвана');
 });
 
+test('принятая без проверки заявка: HR отзывает её, пока NavTech не приступил; чужую и начатую не трогает', async () => {
+  const go = (u: string, emp: string, note = '', id?: string) => as(u, (t) => ops.hireReq(t, offerOf({ emp, note }), planFor('G2', note), 'G2', id, undefined, true));
+  const a = await go('hr', 'Назаров Фаррух'), b = await go('hr', 'Каримов Далер'); expect(R(a.id)).toMatchObject({ status: 'В работе', auto: true, exc: '' }); expect(R(a.id).lines.length).toBe(R(a.id).hire!.lines.length);
+  await go('hr', 'Назаров Фарход', '', a.id); expect(R(a.id)).toMatchObject({ emp: 'Назаров Фарход', status: 'В работе', auto: true }); await go('hr', 'Назаров Фаррух', '', a.id);
+  await denied(go('hr2', 'Назаров Фаррух', '', a.id)); await denied(as('hr2', (t) => ops.decideReq(t, a.id, 'Отозвана')));
+  // Without the mark a request cannot start in work, whoever writes it.
+  await denied(as('hr', async (t) => { const x: any = { ...R(a.id), id: 'zz', creator: t.me.email }; delete x.auto; t.put('requests', 'zz', x); })); await denied(as('head', async (t) => { t.put('requests', 'zy', { ...R(a.id), id: 'zy', creator: t.me.email, dept: 'Продажи' }); }));
+  // The same with the rights of the role set by hand: the rules have more to read then.
+  await raw((set) => set('rights/hr', { name: 'HR', acts: ['all', 'hire', 'staff'] })); await go('hr', 'Назаров Фарход', '', a.id); expect(R(a.id)).toMatchObject({ emp: 'Назаров Фарход', auto: true });
+  await as('hr', (t) => ops.decideReq(t, a.id, 'Отозвана')); expect(R(a.id).status).toBe('Отозвана');
+  await stock(1); const nb = Object.values(S.assets)[0], l = R(b.id).lines.find((z) => z.type === 'Ноутбук')!; await as('editor', (t) => ops.reserve(t, b.id, [{ line: l.id, asset: nb.id, why: 'x' }])); expect(R(b.id).auto).toBeFalsy();
+  await expect(go('hr', 'Каримов Далер', '', b.id)).rejects.toThrow('приняли в работу'); await denied(as('hr', async (t) => { const x: any = await t.must('requests', b.id, ''); x.auto = true; x.due = '2027-03-01'; t.put('requests', b.id, x); }));
+});
+
 test('файл HR: строка становится заявкой один раз, даже из двух окон; правка в файле обновляет её', async () => {
   await raw((set) => set('settings/dicts', { json: JSON.stringify({ positions: ['Аналитик'], depts: ['Продажи'] }) })); S.dict.positions = ['Аналитик']; S.dict.depts = ['Продажи']; S.posGrade = { 'аналитик': 'G3' };
   const H = ['№', 'ФИО', 'Должность', 'Подразделение', 'Приказ', 'Дата', 'Дата выхода', 'Грейд', 'Особые примечания'], file = (due: string, note = 'монитор 27 заменить на 32') => checkRows(hrRows([H, ['1', 'Назаров Фаррух', 'Аналитик', 'Продажи', '15-К', '20.01.2027', due, 'G3', note]]))[0];

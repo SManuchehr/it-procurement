@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Link, PackageCheck, Pencil, Plus, RotateCcw, ShoppingCart, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
-import { acceptReq, confirmExc, decideReq, delReq, issue, linesFor, newLine, reserve, savePrep, signed, unreserve } from '../lib/ops';
+import { acceptReq, confirmExc, decideReq, delReq, fresh, issue, linesFor, newLine, reserve, savePrep, signed, unreserve } from '../lib/ops';
 import { createPurchase } from '../lib/buy';
 import { autoPick, candidates, isLate, isOpen, PHASE, phase, reqAssets, reqPurs, rno, WAY } from '../lib/logic';
 import { can, scope } from '../lib/roles';
@@ -178,7 +178,7 @@ export function Request({ id }: { id: string }) {
           <button type="button" onClick={() => { const t = 'Заявка № ' + rno(r) + ', ' + r.emp + '. ' + PHASE[ph][0] + (PHASE[ph][1] ? '. Действует: ' + PHASE[ph][1] : '') + '\n' + location.href; navigator.clipboard.writeText(t).then(() => toast('Скопировано: отправьте ответственному в мессенджер')).catch(() => toast('Буфер обмена недоступен')); }}><Link size={16} />Скопировать напоминание со ссылкой</button>
           {canEdit && <button type="button" onClick={() => { setTab('main'); setEdit(true); }}><Pencil size={16} />Изменить данные заявки</button>}
           {proc && r.status === 'В работе' && !busy && <><button type="button" onClick={() => sendBack(r)}><Undo2 size={16} />Вернуть на доработку</button><button type="button" onClick={() => reject(r)}><X size={16} />Отклонить</button></>}
-          {own && ['На проверке', 'На доработке'].includes(r.status) && <Confirm ask={'Отозвать заявку ' + rno(r) + '?'} text="NavTech прекратит работу по ней." ok="Отозвать заявку" onConfirm={() => act((t) => decideReq(t, id, 'Отозвана'), 'Заявка отозвана')}><X size={16} />Отозвать заявку</Confirm>}
+          {own && fresh(r) && <Confirm ask={'Отозвать заявку ' + rno(r) + '?'} text="NavTech прекратит работу по ней." ok="Отозвать заявку" onConfirm={() => act((t) => decideReq(t, id, 'Отозвана'), 'Заявка отозвана')}><X size={16} />Отозвать заявку</Confirm>}
           {proc && dead && <button type="button" onClick={() => sure({ title: 'Вернуть заявку в работу?', text: 'Она снова попадёт на проверку.', rows: who(r), ok: 'Вернуть в работу' }, () => act((t) => decideReq(t, id, 'На проверке'), 'Заявка снова на проверке'))}><RotateCcw size={16} />Вернуть в работу</button>}
           {can('req.delete') && !r.lines.some((l) => l.pur || (l.asset && l.st !== 'Возвращено')) && <Confirm className="text-bad" ask={'Удалить заявку ' + rno(r) + '?'} text="Заявка и её история удалятся без возможности вернуть." ok="Удалить заявку" onConfirm={async () => { if ((await act((t) => delReq(t, id), 'Заявка удалена')) !== undefined) go('doska'); }}><Trash2 size={16} />Удалить заявку</Confirm>}
         </Menu>

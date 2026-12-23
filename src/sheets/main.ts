@@ -50,7 +50,8 @@ function checks(t: any) {
   for (const re of [/^дата( приказа)?$/, /^дата (выхода|начала|приема)/]) { const k = col(t.H, re); if (k) t.sh.getRange(from, k, n, 1).setNumberFormat('dd.mm.yyyy').setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build()); }
 }
 function makeTable() {
-  const B = book(), first = B.getSheets()[0], sh = first.getLastRow() ? B.insertSheet(NAME, 0) : first.setName(NAME);
+  const B = book(), first = B.getSheets()[0], fresh = !first.getLastRow(), sh = fresh ? first.setName(NAME) : B.insertSheet(NAME, 0);
+  if (fresh) B.setSpreadsheetLocale('ru_RU'); // 23.12.2026 is a date, and 05.12 is the fifth of December
   sh.getRange(1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold').setFontColor('#ffffff').setBackground('#1b2340'); sh.setFrozenRows(1); WIDTH.forEach((w, i) => sh.setColumnWidth(i + 1, w)); return table()!;
 }
 
@@ -66,7 +67,9 @@ async function work(C: Cfg, ask?: Ask) {
   } finally { lock.releaseLock(); }
 }
 const tell = (title: string, x: string) => ui().alert(title, x, ui().ButtonSet.OK);
-const guard = async (f: () => Promise<void>) => { try { await f(); } catch (e: any) { tell('Не получилось', (e?.message || String(e)).replace(/^./, (c: string) => c.toUpperCase())); } };
+/** Google lets a person leave some permissions unticked and does not ask again by itself: this opens the request once more. */
+const guard = (f: () => Promise<void>) => { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return attempt(f); };
+const attempt = async (f: () => Promise<void>) => { try { await f(); } catch (e: any) { tell('Не получилось', (e?.message || String(e)).replace(/^./, (c: string) => c.toUpperCase())); } };
 const summary = (r: any) => (r.sent.length ? 'Отправлено заявок: ' + r.sent.length + '.' : r.stopped ? 'Ничего не отправлено.' : 'Новых строк для отправки нет.') + (r.out.some((o: Out) => o.kind !== 'ok') ? '\nТребуют внимания: ' + r.out.filter((o: Out) => o.kind !== 'ok').length + ', причина в столбце «Состояние».' : '');
 const TICK = 'navtechTick';
 

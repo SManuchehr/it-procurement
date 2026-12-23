@@ -105,7 +105,7 @@ export function Confirm({ onConfirm, ask, text, ok, bad = true, children, ...res
   return <button type="button" {...rest} onClick={(e) => { e.stopPropagation(); sure({ title: ask, text, ok, bad }, async () => { await onConfirm(); return true; }); }}>{children}</button>;
 }
 
-/** Rare actions behind a "more" button. */
+/** Rare actions behind a "more" button. The list goes away after the click is over: removed earlier, the pressed item would never get it. */
 export function Menu({ children, label }: { children: ReactNode; label: string }) {
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), b = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -118,7 +118,7 @@ export function Menu({ children, label }: { children: ReactNode; label: string }
   return (
     <div className="relative shrink-0" ref={box}>
       <button type="button" ref={b} className={cx(btn.icon, 'pointer-coarse:size-11')} aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}><MoreHorizontal size={18} /></button>
-      {open && <div onClickCapture={(e) => { if ((e.target as HTMLElement).closest('button')) { setOpen(false); b.current?.focus(); } }} className="absolute top-full right-0 z-6 mt-1 grid w-max max-w-[300px] rounded-lg border border-rule bg-card p-1 shadow-pop [&_button]:justify-start [&_button]:border-transparent [&_button]:bg-transparent [&_button]:text-left [&_button:hover]:bg-soft">{children}</div>}
+      {open && <div onClickCapture={(e) => { if ((e.target as HTMLElement).closest('button')) { b.current?.focus(); setTimeout(() => setOpen(false)); } }} className="absolute top-full right-0 z-6 mt-1 grid w-max max-w-[300px] rounded-lg border border-rule bg-card p-1 shadow-pop [&_button]:justify-start [&_button]:border-transparent [&_button]:bg-transparent [&_button]:text-left [&_button:hover]:bg-soft">{children}</div>}
     </div>
   );
 }

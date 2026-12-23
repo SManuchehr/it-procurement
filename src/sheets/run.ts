@@ -50,9 +50,9 @@ export async function pass(st: Store, grid: string[][], marks: Record<string, st
     const dead = c.req && ['Отклонена', 'Отозвана'].includes(c.req.status);
     if (!stop && (todo[i] || (ask.row === c.r.row && dead))) {
       try {
-        const r = (await sendRow(c, (f) => runOp(st.db, f), !!dead))!; S.reqs[r.id] = r; sent.push(r); set[key] = 'd:' + s; put('ok', (c.st === 'diff' ? 'Обновлена ' : 'Отправлена в NavTech ') + stamp(), r);
+        const r = (await sendRow(c, (f) => runOp(st.db, f), !!dead, true))!; S.reqs[r.id] = r; sent.push(r); set[key] = 'd:' + s; put('ok', (c.st === 'diff' ? 'Обновлена ' : 'Отправлена в NavTech ') + stamp() + (r.status === 'В работе' ? ', принята в работу' : ', ждёт проверки' + (r.hire!.rest.length ? ': примечание «' + r.hire!.rest.join('; ') + '»' : r.gradeWhy ? ': грейд не по должности' : '')), r);
       } catch (e: any) { set[key] = 'e:' + s; put('bad', e?.code === 'PERMISSION_DENIED' ? 'Нет прав: заявку мог создать другой человек' : e?.message || String(e), c.req); }
-    } else if (c.st === 'sent') { set[key] = 'd:' + s; put('ok', status(c.req!), c.req); }
+    } else if (c.st === 'sent') { set[key] = 'd:' + s; put(c.why ? 'wait' : 'ok', status(c.req!) + (c.why ? '. ' + c.why : ''), c.req); }
     else if (c.st === 'bad') { if (still(i)) set[key] = 'e:' + s; put('bad', c.why); }
     else if (c.st === 'ask') { if (still(i)) set[key] = 'e:' + s; put('wait', c.why + '. Если всё верно: меню NavTech → «Отправить выбранную строку»'); }
     else if (c.st === 'diff') put('wait', c.why, c.req); else put('wait', many ? 'Новых строк сразу ' + n + '. Проверьте их: меню NavTech → «Отправить все»' : 'Готова к отправке');

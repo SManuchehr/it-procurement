@@ -7,7 +7,8 @@ import { fit, gradeOf } from './grades';
 import { roleCan } from './roles';
 
 export const rno = (r: { year: number; no: number }) => r.year + '-' + String(r.no).padStart(3, '0');
-export const say = (t: T, o: { log?: unknown[] }, txt: string) => { (o.log = o.log || []).push([t.now, txt, t.me.name || undefined].filter((x) => x !== undefined)); };
+/** Every action on a request says what it did. Whoever acts takes the request over, so HR no longer corrects it from the table. */
+export const say = (t: T, o: { log?: unknown[]; auto?: boolean }, txt: string) => { delete o.auto; (o.log = o.log || []).push([t.now, txt, t.me.name || undefined].filter((x) => x !== undefined)); };
 export const step = (t: T, l: Line, st: Line['st'], txt: string) => { l.st = st; (l.hist = l.hist || []).push([t.now, txt, t.me.name] as Line['hist'][0]); };
 const year = () => new Date().getFullYear();
 const getReq = async (t: T, id: string) => t.must<Req>('requests', id, 'Заявка');
@@ -41,12 +42,14 @@ export async function editReq(t: T, id: string, f: ReqForm) {
 export interface HireForm { emp: string; pos: string; dept: string; dir: string; head: string; empMail: string; due: string; grade: string; gradeWhy: string; note: string; order?: string; orderDate?: string }
 /** A vacant row of the staff list that the new person takes. */
 export const vacancy = (pos: string, dept: string) => Object.values(S.staff).find((p) => !p.name && p.pos && norm(p.pos) === norm(pos) && norm(p.dept) === norm(dept));
+/** NavTech has not started on it: HR may still change the offer. */
+export const fresh = (r: Req) => ['На проверке', 'На доработке'].includes(r.status) || (r.status === 'В работе' && !!r.auto && r.lines.every((l) => l.st === 'Проверка'));
 /** HR fills in an offer; the person goes to the staff list and the request for equipment is made at the same moment. */
-export async function hireReq(t: T, f: HireForm, plan: { lines: Line[]; rest: string[] }, best?: string, id?: string, key?: string): Promise<Req> {
+export async function hireReq(t: T, f: HireForm, plan: { lines: Line[]; rest: string[] }, best?: string, id?: string, key?: string, auto = false): Promise<Req> {
   need(f.emp.trim().split(/\s+/).length > 1, 'Укажите фамилию и имя'); need(f.pos.trim(), 'Выберите должность'); need(f.dept.trim(), 'Выберите отдел'); need(f.due, 'Укажите дату выхода'); need(f.grade, 'Выберите грейд'); need(plan.lines.length, 'В комплекте нет ни одной позиции');
   need(!best || best === f.grade || f.gradeWhy.trim(), 'Грейд отличается от рекомендованного: напишите причину');
   const open = Object.values(S.reqs).find((r) => r.id !== id && r.hire && nk(r.emp) === nk(f.emp) && ['На проверке', 'На доработке', 'В работе'].includes(r.status)); need(!open, 'На этого сотрудника уже есть заявка ' + (open && rno(open)));
-  const y = year(), was = id ? await getReq(t, id) : null; need(!was || ['На проверке', 'На доработке'].includes(was.status), 'Заявку уже приняли в работу: изменения вносит NavTech');
+  const y = year(), was = id ? await getReq(t, id) : null; need(!was || fresh(was), 'Заявку уже приняли в работу: изменения вносит NavTech');
   // A row of the HR file always gives the same id: two open windows cannot send it twice.
   if (!was && key) need(!(await t.get('requests', key)), 'Заявка по этой строке уже создана');
   const no = was?.no ?? await t.next('req-' + y, Object.values(S.reqs).filter((r) => r.year === y).reduce((m, r) => Math.max(m, r.no || 0), 0));
@@ -59,7 +62,10 @@ export async function hireReq(t: T, f: HireForm, plan: { lines: Line[]; rest: st
     const v = ours ? undefined : vacancy(f.pos, f.dept), row = v && await t.get<Person>('staff', v.id), base = ours || (row && !row.name ? row : undefined), key = base?.id || 's' + uid();
     t.put('staff', key, { ...(base || {}), id: key, name: emp, pos: f.pos, dept: f.dept, dir: f.dir || base?.dir || '', mail, hired: f.due }); r.hire!.staff = key; if (!ours) t.note('Сотрудники', emp + ': новый сотрудник, выход ' + fd(f.due));
   }
-  say(t, r, was ? 'Данные от HR изменены' : 'Заявка создана автоматически из данных HR, грейд ' + f.grade); t.put('requests', r.id, r); t.note('Заявка', (was ? 'Изменена заявка ' : 'Создана из данных HR заявка ') + rno(r) + ': ' + emp, r.id);
+  // From the table there is nothing left to check, unless the notes were not understood or the grade is not the one of the position. What NavTech sent back, NavTech looks at again.
+  const go = auto && !plan.rest.length && (!best || best === f.grade) && was?.status !== 'На доработке';
+  r.lines = go ? plan.lines.map((l) => ({ ...l, st: 'Проверка' as const, hist: [[t.now, 'Позиция добавлена', t.me.name] as Line['hist'][0]] })) : []; if (go) r.status = 'В работе';
+  say(t, r, (was ? 'Данные от HR изменены' : 'Заявка создана автоматически из данных HR, грейд ' + f.grade) + (go ? (was?.status === 'В работе' ? '' : ', принята в работу без проверки') : '')); if (go) r.auto = true; t.put('requests', r.id, r); t.note('Заявка', (was ? 'Изменена заявка ' : 'Создана из данных HR заявка ') + rno(r) + ': ' + emp, r.id);
   return r;
 }
 export async function decideReq(t: T, id: string, to: 'На доработке' | 'Отклонена' | 'Отозвана' | 'На проверке', why = '') {

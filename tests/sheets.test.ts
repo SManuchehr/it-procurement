@@ -23,11 +23,11 @@ function google(user: string, cells: Record<string, any[][]>) {
     return me;
   };
   const chain = (end: () => any): any => new Proxy({}, { get: (_t, k) => (k === 'build' ? () => ({}) : () => chain(end)) });
-  const B = { getSheets: () => Object.keys(cells).map(sheet), getSheetByName: (n: string) => (cells[n] ? sheet(n) : null), insertSheet: (n: string) => { cells[n] = []; return sheet(n); }, getSpreadsheetTimeZone: () => 'x', getActiveSheet: () => sheet(Object.keys(cells)[0]), toast: (x: string) => { alerts.push(x); } };
+  const B = { getSheets: () => Object.keys(cells).map(sheet), getSheetByName: (n: string) => (cells[n] ? sheet(n) : null), insertSheet: (n: string) => { cells[n] = []; return sheet(n); }, getSpreadsheetTimeZone: () => 'x', setSpreadsheetLocale: () => {}, getActiveSheet: () => sheet(Object.keys(cells)[0]), toast: (x: string) => { alerts.push(x); } };
   const ctx: any = vm.createContext({
     console: { error() {}, log() {} }, Date,
     SpreadsheetApp: { getActiveSpreadsheet: () => B, getUi: () => ({ alert: (a: string, b: string) => { alerts.push(a + ' ' + b); return yes ? 1 : 0; }, ButtonSet: {}, Button: { OK: 1 }, createMenu: () => chain(() => 0) }), newRichTextValue: () => { const o: any = { t: '', setText: (t: string) => { o.t = t; return o; }, setLinkUrl: (u: string) => { o.u = u; return o; }, build: () => o }; return o; }, newDataValidation: () => chain(() => 0) },
-    ScriptApp: { getIdentityToken: () => 'a.' + b64({ aud: 'client-77' }) + '.c', getProjectTriggers: () => triggers, deleteTrigger: (t: any) => triggers.splice(triggers.indexOf(t), 1), newTrigger: (n: string) => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({ getHandlerFunction: () => n }) }) }) }) },
+    ScriptApp: { AuthMode: { FULL: 'FULL' }, requireAllScopes: () => {}, getIdentityToken: () => 'a.' + b64({ aud: 'client-77' }) + '.c', getProjectTriggers: () => triggers, deleteTrigger: (t: any) => triggers.splice(triggers.indexOf(t), 1), newTrigger: (n: string) => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({ getHandlerFunction: () => n }) }) }) }) },
     PropertiesService: { getDocumentProperties: () => ({ getProperties: () => ({ ...props }), getProperty: (k: string) => props[k] ?? null, setProperty: (k: string, v: string) => { props[k] = v; }, setProperties: (o: any) => { Object.assign(props, o); }, deleteProperty: (k: string) => { delete props[k]; } }) },
     LockService: { getDocumentLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     Utilities: { formatDate: (d: Date) => d.toISOString().slice(0, 10), base64DecodeWebSafe: (s: string) => Buffer.from(s, 'base64url'), newBlob: (b: Buffer) => ({ getDataAsString: () => b.toString() }) },
@@ -49,18 +49,25 @@ test('пустая таблица: подключение создаёт сто�
   c['Новые сотрудники'][1] = ['', 'Назаров Фаррух', 'Аналитик', '', '', '', '', '', '']; const sh = g.ctx.SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Новые сотрудники'); g.ctx.onEdit({ range: sh.getRange(2, 3) }); expect(c['Новые сотрудники'][1][7]).toBe('G3');
   await g.ctx.navtechOff(); expect(g.triggers).toHaveLength(0);
 });
-test('строка уходит сама со второго прохода и один раз; дальше база не читается', async () => {
+test('строка уходит сама со второго прохода, сразу в работу и один раз; дальше база не читается', async () => {
   const c = list(man()), g = google('hr', c); await g.ctx.navtechTick(); await pull(); expect(reqs()).toHaveLength(0); expect(g.calls).toHaveLength(0);
   await g.ctx.navtechTick(); await pull(); expect(reqs()).toHaveLength(1);
-  expect(reqs()[0]).toMatchObject({ emp: 'Назаров Фаррух', grade: 'G3', due: '2027-02-01', creator: 'hr@test.tj', status: 'На проверке', src: 'hr' }); expect(reqs()[0].hire!.lines.find((l) => l.type === 'Монитор')!.min).toEqual({ inch: 31.5 });
+  expect(reqs()[0]).toMatchObject({ emp: 'Назаров Фаррух', grade: 'G3', due: '2027-02-01', creator: 'hr@test.tj', status: 'В работе', src: 'hr', auto: true }); expect(reqs()[0].lines.map((l) => l.st)).toEqual(reqs()[0].hire!.lines.map(() => 'Проверка')); expect(c['Лист1'][1][10]).toContain('принята в работу'); expect(reqs()[0].hire!.lines.find((l) => l.type === 'Монитор')!.min).toEqual({ inch: 31.5 });
   expect(Object.values(S.staff).map((p) => p.name)).toEqual(['Назаров Фаррух']); expect(Object.values(S.journal)).toHaveLength(1);
   expect(c['Лист1'][0].slice(9)).toEqual(['Заявка', 'Состояние']); expect(c['Лист1'][1][9]).toBe('2026-001'); expect(c['Лист1'][1][10]).toContain('Отправлена');
   const n = g.calls.length; await g.ctx.navtechTick(); await g.ctx.navtechTick(); expect(g.calls.length).toBe(n);
-  // Changed in the table: the request follows while NavTech has not taken it.
-  c['Лист1'][1][6] = new Date('2027-02-08T00:00:00Z'); await g.ctx.navtechTick(); await g.ctx.navtechTick(); await pull(); expect(reqs()).toHaveLength(1); expect(reqs()[0].due).toBe('2027-02-08');
-  await as('editor', (t) => ops.acceptReq(t, reqs()[0].id, { grade: 'G3', lines: reqs()[0].hire!.lines })); await g.ctx.navtechRefresh(); expect(c['Лист1'][1][10]).toContain('В работе');
+  // Changed in the table: the request follows while NavTech has not started on it.
+  c['Лист1'][1][6] = new Date('2027-02-08T00:00:00Z'); await g.ctx.navtechTick(); await g.ctx.navtechTick(); await pull(); expect(reqs()).toHaveLength(1); expect(reqs()[0]).toMatchObject({ due: '2027-02-08', status: 'В работе', auto: true });
+  // Once NavTech has touched it, the table no longer changes it and says so.
+  await as('editor', (t) => ops.acceptReq(t, reqs()[0].id, { grade: 'G3', lines: reqs()[0].lines })); expect(reqs()[0].auto).toBeFalsy(); await g.ctx.navtechRefresh(); expect(c['Лист1'][1][10]).toBe('В работе: подобрать со склада или купить');
+  c['Лист1'][1][6] = new Date('2027-02-15T00:00:00Z'); await g.ctx.navtechTick(); await g.ctx.navtechTick(); await pull(); expect(reqs()[0].due).toBe('2027-02-08'); expect(c['Лист1'][1][10]).toContain('другие данные: дата выхода'); c['Лист1'][1][6] = day;
   // A second copy of the table cannot send it again.
   const two = google('hr', list(man())); await two.ctx.navtechAll(); await pull(); expect(reqs()).toHaveLength(1);
+});
+test('непонятое примечание и грейд не по должности идут на проверку NavTech', async () => {
+  const c = list(man('Иванов Иван').map((x, i) => (i === 8 ? 'нужен пропуск на парковку' : x)), man('Петров Пётр').map((x, i) => (i === 7 ? 'G2' : x))), g = google('hr', c); await g.ctx.navtechAll(); await pull();
+  expect(reqs()).toHaveLength(1); expect(reqs()[0]).toMatchObject({ emp: 'Иванов Иван', status: 'На проверке', lines: [] }); expect(c['Лист1'][1][10]).toContain('ждёт проверки: примечание');
+  g.at(3); await g.ctx.navtechRow(); await pull(); expect(reqs().find((r) => r.emp === 'Петров Пётр')).toMatchObject({ status: 'На проверке', grade: 'G2' }); expect(c['Лист1'][2][10]).toContain('грейд не по должности');
 });
 test('сомнительное ждёт человека, неполное объяснено, лишнего чтения нет', async () => {
   const c = list(man('Иванов Иван').map((x, i) => (i === 2 ? 'Курьер' : x)), man('Петров Пётр').map((x, i) => (i === 2 ? 'Юрист' : i === 7 ? 'G2' : x))), g = google('hr', c); await g.ctx.navtechTick(); await g.ctx.navtechTick(); await pull(); expect(reqs()).toHaveLength(0);

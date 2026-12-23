@@ -12,7 +12,7 @@ export const need = (ok: unknown, msg: string): void => { if (!ok) throw new Sto
 
 /** What stands beside the JSON text of a record for the rules to see. */
 const PLAIN: Record<string, string[]> = {
-  requests: ['v', 'rev', 'status', 'dept', 'creator', 'empMail', 'exc', 'src'],
+  requests: ['v', 'rev', 'status', 'dept', 'creator', 'empMail', 'exc', 'src', 'auto'],
   assets: ['rev', 'status', 'res', 'chk', 'holder', 'hmail', 'dept', 'inv', 'op'],
   staff: ['rev', 'dept'], settings: [],
 };
@@ -24,7 +24,7 @@ export function encode(col: string, o: Doc, by: string): Doc {
   const at = new Date().toISOString(), { id: _id, ...x } = o;
   if (!JSONED(col)) return { ...clone(x), by, at };
   const out: Doc = { json: JSON.stringify(col === 'settings' ? x : o), by, at };
-  for (const k of PLAIN[col] || []) if (k !== 'src' || o[k]) out[k] = o[k] ?? (k === 'rev' ? 0 : k === 'chk' ? false : '');
+  for (const k of PLAIN[col] || []) if ((k !== 'src' && k !== 'auto') || o[k]) out[k] = o[k] ?? (k === 'rev' ? 0 : k === 'chk' ? false : '');
   return out;
 }
 export function decode(col: string, id: string, v: Doc): Doc {

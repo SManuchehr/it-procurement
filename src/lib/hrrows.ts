@@ -1,6 +1,6 @@
 // Rows of the HR list, whether they come from Excel or from Google Sheets: what each one means and the request made from it.
 import { S } from './store';
-import { hireReq, type HireForm } from './ops';
+import { fresh, hireReq, type HireForm } from './ops';
 import { dictList, knownHead, personByName } from './logic';
 import { suggest } from './grades';
 import { planFor } from './notes';
@@ -46,8 +46,8 @@ export function checkRows(rows: HrRow[]): Checked[] {
     if (seen.has(k)) return out('bad', 'Строка повторяется'); seen.add(k);
     const req = (S.reqs[k]?.hire && S.reqs[k]) || Object.values(S.reqs).filter((q) => q.hire && norm(q.emp) === norm(r.emp) && (!r.order || !q.hire.order || norm(q.hire.order) === norm(r.order))).sort((a, b) => b.year - a.year || b.no - a.no)[0];
     if (req) {
-      const d = ['На проверке', 'На доработке'].includes(req.status) && r.due && g ? [norm(req.emp) !== norm(r.emp) && 'ФИО', norm(req.pos) !== norm(pos) && 'должность', norm(req.dept) !== norm(dept) && 'подразделение', req.due !== r.due && 'дата выхода', req.grade !== g.id && 'грейд', norm(req.hire!.note) !== norm(r.note) && 'примечания'].filter(Boolean) : [];
-      return d.length ? out('diff', 'В файле изменено: ' + d.join(', '), { req, f: { ...f, dir: req.dir || '', head: req.head || f.head, empMail: req.empMail || '' } }) : out('sent', '', { req });
+      const open = fresh(req), d = (open || req.status === 'В работе') && r.due && g ? [norm(req.emp) !== norm(r.emp) && 'ФИО', norm(req.pos) !== norm(pos) && 'должность', norm(req.dept) !== norm(dept) && 'подразделение', req.due !== r.due && 'дата выхода', open && req.grade !== g.id && 'грейд', norm(req.hire!.note) !== norm(r.note) && 'примечания'].filter(Boolean) : [];
+      return d.length && !open ? out('sent', 'В строке другие данные: ' + d.join(', ') + '. Сообщите NavTech', { req }) : d.length ? out('diff', 'В файле изменено: ' + d.join(', '), { req, f: { ...f, dir: req.dir || '', head: req.head || f.head, empMail: req.empMail || '' } }) : out('sent', '', { req });
     }
     if (!r.pos) return out('bad', 'Нет должности'); if (!r.dept) return out('bad', 'Нет подразделения');
     if (!r.due) return out('bad', r.dueRaw ? 'Не понятна дата выхода: ' + r.dueRaw : 'Нет даты выхода');
@@ -63,10 +63,10 @@ export function checkRows(rows: HrRow[]): Checked[] {
   });
 }
 
-/** Make the request of one row, or bring the one already sent in line with the file. run: how a transaction is carried out here. */
-export async function sendRow(c: Checked, run: <R>(f: (t: T) => Promise<R>) => Promise<R | undefined>, again = false): Promise<Req | undefined> {
+/** Make the request of one row, or bring the one already sent in line with the file. run: how a transaction is carried out here; auto: straight into work, without the check by NavTech. */
+export async function sendRow(c: Checked, run: <R>(f: (t: T) => Promise<R>) => Promise<R | undefined>, again = false, auto = false): Promise<Req | undefined> {
   const add = (k: string, v: string) => run(async (t) => { const x = (await t.get('settings', 'dicts')) || clone(DICT0), L: string[] = x[k] || []; if (!L.some((z) => norm(z) === norm(v))) { x[k] = L.concat(v); t.put('settings', 'dicts', x); } return true; });
   if ((c.addPos && !(await add('positions', c.f.pos))) || (c.addDept && !(await add('depts', c.f.dept)))) return undefined;
   const p = planFor(c.f.grade, c.f.note);
-  return run((t) => hireReq(t, c.f, { lines: p.lines, rest: p.rest }, c.best, c.st === 'diff' ? c.req!.id : undefined, again ? undefined : rowKey(c.r)));
+  return run((t) => hireReq(t, c.f, { lines: p.lines, rest: p.rest }, c.best, c.st === 'diff' ? c.req!.id : undefined, again ? undefined : rowKey(c.r), auto));
 }
