@@ -6,7 +6,7 @@ import { FINE, LABEL0, labelsPdf, layout, MARK, pages, printHtml, qr, QUIET, SIZ
 import { assetUrl, findUnit } from '../src/lib/invno';
 import { S } from '../src/lib/store';
 
-const INV = 'NT-MON-2026-000085';
+const INV = 'NT-MON-2026-0085';
 beforeAll(async () => { await prepareZXingModule({ overrides: { wasmBinary: new Uint8Array(readFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm')).buffer as ArrayBuffer }, fireImmediately: true }); });
 beforeEach(() => { S.org.site = 'https://smanuchehr.github.io/it-procurement/'; });
 /** Picture as a phone would see it: px pixels per module, turned by deg, with noise. */

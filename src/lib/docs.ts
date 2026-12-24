@@ -1,5 +1,6 @@
 // Printable documents of every stage and movement, as HTML for the paper preview and Word.
 import { priced, S, toast } from './store';
+import { invAt } from './invno';
 import { d, org, reqAssets, rno, total } from './logic';
 import { cur, kpAnalyze, kpNum, kpPosTable } from './kp';
 import { LOGO_B64, LOGO_IMG } from './logo';
@@ -58,8 +59,8 @@ const paren = (...x: (string | undefined)[]) => { const t = x.filter(Boolean).jo
 
 /** Act for one movement of an asset (return, transfer, repair, write-off). */
 export function moveDoc(a0: Asset, m: Move): string {
-  const a = priced(a0);
-  const f = m.from || {}, L = m.with ? m.with.map((i) => (i === a.id ? a : S.assets[i])).filter(Boolean) : [a];
+  const a = { ...priced(a0), inv: invAt(a0, m) };
+  const f = m.from || {}, L = m.with ? m.with.map((i) => (i === a.id ? a : S.assets[i] && { ...S.assets[i], inv: invAt(S.assets[i], m) })).filter(Boolean) : [a];
   if (m.a === ISSUE) return H(MOVEDOC[ISSUE], m.no || a.inv, m.d) + `<p>${esc(org().name)} передаёт, а сотрудник ${esc(m.emp)}${paren(m.pos, m.dept)} принимает во временное пользование для выполнения служебных обязанностей следующее оборудование:</p>` + assetTable(L, false) + (m.state ? `<p><b>Техническое состояние:</b> ${esc(m.state)}</p>` : '') + (m.why ? `<p><b>Основание:</b> ${esc(m.why)}</p>` : '') + (m.com ? `<p><b>Присутствовали:</b> ${esc(m.com)}</p>` : '') + '<p>Сотрудник обязуется бережно использовать оборудование и вернуть его при увольнении или замене.</p>' + SG([['Передал (IT-отдел)', org().it], ['Принял', m.emp]]);
   let body = L.length > 1 ? `<p>Прежний пользователь: ${esc(f.holder) || 'склад'}${paren(f.pos, f.dept)}.</p>` + assetTable(L, false) : KV([['Инвентарный номер', a.inv], ['Тип оборудования', a.type || a.name], ['Производитель', a.vendor], a.model ? ['Модель', a.model] : null, ['Параметры', a.params], ['Серийный номер', a.sn], ['Состояние', a.cond], m.a === 'Списание' ? ['Балансовая стоимость', money(a.cost) + ' ' + (a.cur || org().cur)] : null, ['Принято на учёт', fd(a.acc)], ['Прежний пользователь', f.holder ? f.holder + (f.dept ? ', ' + f.dept : '') : 'склад']]);
   let sg: [string, string | undefined][];

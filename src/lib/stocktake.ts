@@ -55,7 +55,9 @@ export async function startCheck(t: T, scope: string): Promise<string> {
   t.put('checks', id, { no, year, scope, status: 'open', from: today(), to: '', name: t.me.name, items, extra: [] });
   t.note('Инвентаризация', no + ' начата: ' + scopeName(scope) + ', единиц ' + L.length); return id;
 }
-const current = async (t: T, id: string) => { const c = await t.must<Check>('checks', id, 'Инвентаризация'); need(c.status === 'open', 'Инвентаризация уже закончена: отметки изменить нельзя'); return c; };
+/** While a check is going on it shows the present numbers; a finished one keeps those it was finished with. */
+export const nowInv = (c: Check): Check => (c.status !== 'open' ? c : { ...c, items: Object.fromEntries(Object.entries(c.items).map(([k, i]) => [k, { ...i, inv: S.assets[k]?.inv || i.inv }])) });
+const current = async (t: T, id: string) => { const c = await t.must<Check>('checks', id, 'Инвентаризация'); need(c.status === 'open', 'Инвентаризация уже закончена: отметки изменить нельзя'); return nowInv(c); };
 export type Marks = Record<string, { st?: Mark; who?: string }>;
 /** Marks for several units at once; an empty one takes the mark back. */
 export async function mark(t: T, id: string, marks: Marks) {

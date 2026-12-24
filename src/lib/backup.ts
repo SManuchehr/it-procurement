@@ -4,7 +4,8 @@ import { need, type Col, type Doc, type T } from './db';
 import { grades0 } from './grades';
 import { upgradeAll } from './migrate';
 import { clone } from './util';
-import { seqOf } from './invno';
+import { oldNumbers, seqOf } from './invno';
+import { renumber } from './ops';
 
 const strip = (m: Record<string, any>) => Object.fromEntries(Object.entries(m).map(([k, { legacy: _l, ...v }]) => [k, v]));
 /** Everything in the state. Before the move the file has the old records exactly as they are. */
@@ -60,6 +61,12 @@ export async function moveAll(tick: (n: number, all: number) => void) {
 export async function movePrices(tick: (n: number, all: number) => void) {
   const ids = pricesInside(), L: [string, Step][] = [];
   for (let i = 0; i < ids.length; i += 20) { const part = ids.slice(i, i + 20); L.push(['Цены ' + (i + 1) + '–' + (i + part.length), async (t) => { for (const id of part) { const a = await t.get('assets', id); if (a) t.put('assets', id, a); } t.note('Перенос цен', 'Карточек: ' + part.length); }]); }
+  return each(L, tick);
+}
+/** Give every unit a number in the present format. In small groups; what is done is not repeated when started again. */
+export async function renumberAll(tick: (n: number, all: number) => void) {
+  const N = oldNumbers(), L: [string, Step][] = [];
+  for (let i = 0; i < N.length; i += 5) { const part = N.slice(i, i + 5); L.push([part[0].a.inv + ' – ' + part[part.length - 1].a.inv, async (t) => { for (const { a, to } of part) await renumber(t, a.id, to, 'Единый формат номеров'); }]); }
   return each(L, tick);
 }
 /** Put the originals back for version 3.2. Work done after the move stays in the database but version 3.2 does not see it. */

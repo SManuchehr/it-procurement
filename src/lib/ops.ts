@@ -4,7 +4,7 @@ import { need, type T } from './db';
 import { addMonths, fd, nk, norm, today, uid } from './util';
 import { aName, BAD, FIX, FREE, ISSUE, MOVES, OFF, OUT, RES, USE, type Asset, type Line, type Move, type Person, type Purchase, type Repair, type Req, type StageData } from './model';
 import { fit, gradeOf } from './grades';
-import { INVRE, numText, seqOf, topSeq } from './invno';
+import { INVRE, numText, RENUM, seqOf, topSeq } from './invno';
 import { roleCan } from './roles';
 
 export const rno = (r: { year: number; no: number }) => r.year + '-' + String(r.no).padStart(3, '0');
@@ -234,7 +234,7 @@ export async function renumber(t: T, id: string, to: string, why: string): Promi
     need(!(await t.get('inv', inv)), 'Номер ' + inv + ' уже использовался, повторно его занять нельзя');
   } else inv = (await newInv(t, [a.type || a.name || '']))[0];
   const was = a.inv, d = today(); a.inv = inv; a.old = [...(a.old || []), { inv: was, d, by: t.me.name }];
-  a.hist = [...(a.hist || []), { d, a: 'Смена инвентарного номера', txt: was + ' → ' + inv, why: why.trim(), by: t.me.name }];
+  a.hist = [...(a.hist || []), { d, a: RENUM, txt: was + ' → ' + inv, why: why.trim(), by: t.me.name }];
   t.put('assets', id, a); for (const n of [inv, was]) if (!(await t.get('inv', n))) t.put('inv', n, { asset: id, inv: n });
   t.note('Смена номера', was + ' → ' + inv + ' (' + why.trim() + ')'); return inv;
 }

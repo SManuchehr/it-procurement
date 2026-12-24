@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check as Tick, ClipboardCheck, ScanLine, X } from 'lucide-react';
 import { act, S, useStore } from '../lib/store';
 import { can } from '../lib/roles';
-import { addExtra, ALL, AT, checkDoc, depts, dropExtra, finishCheck, groups, inScope, mark, mayMark, places, resultOf, seen, scopeName, settle, settled, startCheck, STORE, sums, type Check, type Item, type Marks } from '../lib/stocktake';
+import { addExtra, ALL, AT, checkDoc, depts, dropExtra, finishCheck, groups, inScope, mark, mayMark, nowInv, places, resultOf, seen, scopeName, settle, settled, startCheck, STORE, sums, type Check, type Item, type Marks } from '../lib/stocktake';
 import { saveDoc } from '../lib/docs';
 import { fd, match, nk } from '../lib/util';
 import { Bar, Chips, Confirm, Drawer, Find, Inv, Loading, Menu } from './bits';
@@ -101,7 +101,7 @@ function Fix({ c }: { c: Check }) {
 export function StocktakeOne({ id }: { id: string }) {
   useStore();
   const [f, setF] = useState<'all' | 'left' | 'bad'>('all'), [cam, setCam] = useState(false), [q, setQ] = useState(''), [x, setX] = useState(''), [, redraw] = useState(0);
-  const paper = useRef<PaperHandle>(null), c0 = S.checks[id];
+  const paper = useRef<PaperHandle>(null), c1 = S.checks[id], c0 = c1 && nowInv(c1);
   if (!S.ready) return <Loading />;
   if (!c0) return <div className={panel}><p className="mb-3">Такой инвентаризации нет.</p><a href="#inventar">Все инвентаризации</a></div>;
   // Marks on their way to the server are shown as if already saved.

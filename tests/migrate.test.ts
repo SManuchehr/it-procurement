@@ -30,7 +30,7 @@ test('перевод: статусы, позиции, история, счётч
   await round(MADE);
   expect(S.reqs.a.lines.map((l) => l.st)).toEqual(['Зарезервировано']); expect(S.assets.a1.res).toBe('a'); expect(S.reqs.b.status).toBe('В эксплуатации'); expect(S.reqs.b.lines[0].st).toBe('Выдано'); expect(S.reqs.c.status).toBe('Закрыта'); expect(S.assets.c1.status).toBe('Свободно'); expect(S.assets.w.status).toBe('Списано');
   expect(S.reqs.d.lines.map((l) => l.type + ':' + l.st)).toEqual(['Ноутбук:Проверка', 'Ноутбук:Проверка', 'МФУ:Проверка']); expect(S.reqs.e.status).toBe('На проверке'); expect(S.reqs.f.status).toBe('Отклонена');
-  const n = await as('editor', (t) => ops.addAssets(t, { type: 'Монитор', acc: '2026-12-23' }, ['Z'])); expect(n).toEqual(['NT-MON-2026-000008']);
+  const n = await as('editor', (t) => ops.addAssets(t, { type: 'Монитор', acc: '2026-12-23' }, ['Z'])); expect(n).toEqual(['NT-MON-2026-0008']);
   const nr = await as('editor', (t) => ops.createReq(t, { emp: 'A B', pos: '', dept: 'X', head: '', kind: '', due: '', why: 'x', need: ['Ноутбук'] })); expect(nr.no).toBe(7);
   const L: any[] = []; for (const k of [...Object.keys(MADE.reqs).map((i) => 'requests~' + i), ...Object.keys(MADE.assets).map((i) => 'assets~' + i)]) L.push((await getDoc(doc(fs('admin'), 'archive/' + k))).data());
   expect(await moveBack(L, () => {})).toEqual([]); for (const [id, o] of Object.entries(MADE.assets)) expect(JSON.parse((await getDoc(doc(fs('admin'), 'assets/' + id))).data()!.json)).toEqual(o); for (const [id, o] of Object.entries(MADE.reqs)) expect(JSON.parse((await getDoc(doc(fs('admin'), 'requests/' + id))).data()!.json)).toEqual(o);

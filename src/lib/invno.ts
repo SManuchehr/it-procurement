@@ -2,13 +2,13 @@
 // A number always ends with "-<year>-<sequence>": the sequence is one for all categories, firestore.rules check it against the counter.
 import { S } from './store';
 import { norm } from './util';
-import type { Asset } from './model';
+import { OFF, type Asset, type Move } from './model';
 
 export interface Cat { code: string; name: string; types: string[] }
 export interface NumCfg { /** Put the category into the number. */ cat: boolean; digits: number; /** Code for types that are in no category. */ other: string; cats: Cat[] }
 
 export const NUM0: NumCfg = {
-  cat: true, digits: 6, other: 'IT',
+  cat: true, digits: 4, other: 'IT',
   cats: [
     { code: 'NB', name: 'Ноутбуки', types: ['Ноутбук'] }, { code: 'PC', name: 'Компьютеры', types: ['Системный блок', 'Моноблок'] }, { code: 'MON', name: 'Мониторы', types: ['Монитор'] },
     { code: 'PRN', name: 'Печать', types: ['МФУ', 'Принтер'] }, { code: 'NET', name: 'Сетевое оборудование', types: ['Сетевое оборудование'] }, { code: 'TEL', name: 'Телефоны и планшеты', types: ['Телефон', 'Планшет'] },
@@ -25,6 +25,18 @@ export function seqOf(inv?: string): { year: number; n: number } | null { const 
 export const topSeq = (y: number) => Object.values(S.assets).flatMap((a) => [a.inv, ...(a.old || []).map((o) => o.inv)]).map(seqOf).reduce((m, x) => (x?.year === y ? Math.max(m, x.n) : m), 0);
 /** Only to show in the settings: the counter has the last word. */
 export const nextSeq = () => topSeq(new Date().getFullYear()) + 1;
+
+/** Units whose number is not in the present format, with the number they would get. The year and the sequence stay, so nothing new is taken from the counter. */
+export function oldNumbers(): { a: Asset; to: string }[] {
+  const A = Object.values(S.assets), used = new Set(A.flatMap((a) => [a.inv, ...(a.old || []).map((o) => o.inv)]).map((x) => x.toUpperCase()));
+  return A.filter((a) => a.status !== OFF && !a.sample).flatMap((a) => { const q = seqOf(a.inv), to = q ? numText(a.type || a.name || '', q.year, q.n) : a.inv; if (to === a.inv || used.has(to)) return []; used.add(to); return [{ a, to }]; }).sort((x, y) => (x.a.inv < y.a.inv ? -1 : 1));
+}
+export const RENUM = 'Смена инвентарного номера';
+/** The number a unit had when the movement was made: an act signed then must not change afterwards. */
+export function invAt(a: Asset, m: Move): string {
+  const H = a.hist || [], at = H.indexOf(m), i = at >= 0 ? at : H.findIndex((h) => h.a === m.a && h.d === m.d && (h.no || '') === (m.no || ''));
+  return (i >= 0 && H.slice(i + 1).find((h) => h.a === RENUM)?.txt?.split(' → ')[0]) || a.inv;
+}
 
 const CODE = /^[A-Z0-9]{1,6}$/;
 export const INVRE = /^[A-Z0-9][A-Z0-9-]{2,39}$/;
