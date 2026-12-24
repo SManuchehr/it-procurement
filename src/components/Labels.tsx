@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { ChevronLeft, ChevronRight, Download, Printer } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { writer } from '../lib/roles';
-import { findUnit } from '../lib/invno';
-import { drawLabel, FINE, LABEL0, labelsPdf, printHtml, printLabels, SIZES, sizeErr, toBits, type LabelOpt } from '../lib/label';
+import { findUnit, seqOf } from '../lib/invno';
+import { drawLabel, FINE, LABEL0, labelsPdf, oneSheet, pages, printHtml, printLabels, SIZES, sizeErr, toBits, type LabelOpt } from '../lib/label';
 import { download } from '../lib/docs';
 import { today } from '../lib/util';
-import type { Asset } from '../lib/model';
+import { OFF, type Asset } from '../lib/model';
 import { Drawer, typed } from './bits';
 import { btn, cx, lbl, note, panel } from '../ui';
 
@@ -31,7 +31,10 @@ function Labels({ first }: { first: string[] }) {
   const own = !SIZES.some(([w, h]) => w === o.w && h === o.h), [custom, setCustom] = useState(own), bad = sizeErr(o), n = Math.min(at, Math.max(0, list.length - 1)), one = list[n];
   const shown = useMemo(() => (one && !bad ? drawLabel(one, o) : null), [one, o, bad]);
   useEffect(() => { const el = box.current; if (!el || !shown) return; shown.canvas.className = 'block h-auto w-full'; shown.canvas.setAttribute('role', 'img'); shown.canvas.setAttribute('aria-label', 'Этикетка ' + one!.inv); el.replaceChildren(shown.canvas); }, [shown]);
-  const total = list.length * o.copies, stop = !list.length || !!bad || !!busy;
+  const all = useMemo(() => Object.values(S.assets).filter((a) => a.status !== OFF).sort((a, b) => (seqOf(a.inv)?.n || 0) - (seqOf(b.inv)?.n || 0)), [S.assets]), isAll = all.length === list.length && all.every((a) => list.includes(a));
+  const total = list.length * o.copies, a4 = o.paper === 'a4', per = a4 && !bad ? pages(total, o).per : 0, sheets = per ? Math.ceil(total / per) : 0;
+  const one4 = total > 1 ? oneSheet(total, o, Number(o.name) + Number(o.cat)) : null, fitted = !!one4 && sheets === 1;
+  const stop = !list.length || !!bad || !!busy;
   const run = async (what: 'print' | 'pdf') => {
     setBusy(what); await new Promise((r) => setTimeout(r, 30));
     try {
@@ -42,11 +45,14 @@ function Labels({ first }: { first: string[] }) {
     } catch (e: any) { toast('Не удалось подготовить этикетки: ' + (e?.message || e), 8000); }
     setBusy('');
   };
-  const num = (k: 'w' | 'h', l: string) => <label><span className={lbl}>{l}, мм</span><input type="number" className="w-24" min={20} max={150} value={o[k] || ''} onChange={(e) => upd({ [k]: Number(e.target.value) })} /></label>;
+  const num = (k: 'w' | 'h', l: string) => <label><span className={lbl}>{l}, мм</span><input type="number" className="w-24" min={20} max={150} step={0.5} value={o[k] || ''} onChange={(e) => upd({ [k]: Number(e.target.value) })} /></label>;
   return (
     <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
       <div className={cx(panel, 'grid gap-4')}>
         <label><span className={lbl}>Инвентарные номера, каждый с новой строки</span><textarea rows={Math.min(8, Math.max(3, first.length + 1))} className="tabular-nums" value={text} onChange={(e) => { setText(e.target.value); setAt(0); }} spellCheck={false} /></label>
+        {(!isAll || (one4 && !fitted)) && <div className="flex flex-wrap gap-2">
+          {!isAll && all.length > 0 && <button type="button" onClick={() => { setText(all.map((a) => a.inv).join('\n')); setAt(0); }}>Все на учёте: {all.length}</button>}
+          {one4 && !fitted && <button type="button" onClick={() => { setCustom(!SIZES.some(([w, h]) => w === one4.w && h === one4.h)); upd({ ...one4, paper: 'a4' }); }}>Всё на один лист A4</button>}</div>}
         {lost.length > 0 && <p className="text-bad" role="alert">Нет в реестре: {lost.slice(0, 8).join(', ')}{lost.length > 8 && ' и ещё ' + (lost.length - 8)}</p>}
         <div><span className={lbl}>Размер этикетки</span><div className="flex flex-wrap gap-1.5" role="group" aria-label="Размер этикетки">
           {SIZES.map(([w, h]) => { const on = !custom && o.w === w && o.h === h; return <button key={w + 'x' + h} type="button" aria-pressed={on} className={cx('px-3', on && 'border-acc bg-sel text-accink hover:bg-sel')} onClick={() => { setCustom(false); upd({ w, h }); }}>{w} × {h}</button>; })}
@@ -64,9 +70,9 @@ function Labels({ first }: { first: string[] }) {
           <div className="flex items-center justify-between gap-2"><button type="button" className={btn.icon} aria-label="Предыдущая" disabled={!n} onClick={() => setAt(n - 1)}><ChevronLeft size={18} /></button><span className={note}>{n + 1} из {list.length}, {o.w} × {o.h} мм</span><button type="button" className={btn.icon} aria-label="Следующая" disabled={n >= list.length - 1} onClick={() => setAt(n + 1)}><ChevronRight size={18} /></button></div>
           {shown.mmMod < FINE && <p className="text-xs text-wait" role="alert">QR-код получается мелким, телефон может его не прочитать. Возьмите этикетку больше или уберите дополнительные строки.</p>}</>
           : <p className="text-mute">{bad || 'Впишите номера, чтобы увидеть этикетку.'}</p>}
-        <button type="button" className={cx(btn.hot, 'justify-center')} disabled={stop} onClick={() => run('print')}><Printer size={18} />{busy === 'print' ? 'Готовим…' : 'Печать: ' + words(total)}</button>
+        <button type="button" className={cx(btn.hot, 'justify-center')} disabled={stop} onClick={() => run('print')}><Printer size={18} />{busy === 'print' ? 'Готовим…' : 'Печать: ' + words(total) + (sheets ? ', ' + sheets + (sheets % 10 === 1 && sheets % 100 !== 11 ? ' лист' : sheets % 10 > 1 && sheets % 10 < 5 && (sheets % 100 < 10 || sheets % 100 > 20) ? ' листа' : ' листов') : '')}</button>
         <button type="button" className="justify-center" disabled={stop} onClick={() => run('pdf')}><Download size={16} />{busy === 'pdf' ? 'Готовим…' : 'Скачать PDF'}</button>
-        <p className={note}>В окне печати выберите принтер, размер бумаги {o.paper === 'a4' ? 'A4' : o.w + ' × ' + o.h + ' мм'}, поля «Нет», масштаб 100%.</p>
+        <p className={note}>{per > 0 && `На листе помещается ${per}. `}В окне печати выберите принтер, размер бумаги {o.paper === 'a4' ? 'A4' : o.w + ' × ' + o.h + ' мм'}, поля «Нет», масштаб 100%.</p>
       </div>
     </div>
   );

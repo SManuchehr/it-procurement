@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, expect, test } from 'vitest';
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
-import { FINE, LABEL0, labelsPdf, layout, MARK, pages, printHtml, qr, QUIET, SIZES } from '../src/lib/label';
+import { FINE, LABEL0, labelsPdf, layout, MARK, oneSheet, pages, printHtml, qr, QUIET, SIZES } from '../src/lib/label';
 import { assetUrl, findUnit } from '../src/lib/invno';
 import { S } from '../src/lib/store';
 
@@ -38,10 +38,15 @@ test('размеры: точка кода целая и достаточно к�
   const n = qr(assetUrl(INV)).length;
   for (const [w, h] of SIZES) for (const dpi of [203, 300] as const) for (const extra of [0, 1, 2]) { const g = layout(n, { ...LABEL0, w, h, dpi }, extra), low = g.y + g.side + g.num + extra * (g.small + g.gap); expect(Number.isInteger(g.mod)).toBe(true); expect(low).toBeLessThanOrEqual(g.H); expect(g.side).toBeLessThanOrEqual(g.W); if (extra < 2 || h > 30) expect(g.mmMod, w + 'x' + h + ' ' + dpi + ' +' + extra).toBeGreaterThanOrEqual(FINE); }
 });
+test('все этикетки на одном листе A4: размер подбирается сам, код остаётся крупным, лишнее не вылезает за край', () => {
+  const n = qr(assetUrl(INV)).length;
+  for (const k of [2, 33, 84, 88, 126]) { const s = oneSheet(k, LABEL0, 0)!, o = { ...LABEL0, ...s, paper: 'a4' as const }, P = pages(k, o); expect(P.per, String(k)).toBeGreaterThanOrEqual(k); expect(new Set(P.at.map(String)).size).toBe(k); for (const [x, y] of P.at) { expect(x + s.w).toBeLessThanOrEqual(202); expect(y + s.h).toBeLessThanOrEqual(289); } if (k <= 88) expect(layout(n, o, 0).mmMod).toBeGreaterThanOrEqual(FINE); }
+  expect(oneSheet(127, LABEL0, 0)).toBeNull();
+});
 test('PDF и печать: размер страницы равен этикетке, копии, лист A4, без масштабирования', async () => {
   const b = { w: 16, h: 8, data: new Uint8Array(16) }, t = async (o: any, k: number) => new TextDecoder('latin1').decode(await labelsPdf(Array(k).fill(b), { ...LABEL0, ...o }));
   const a = await t({ copies: 2 }, 3); expect(a).toContain('/Count 6'); expect(a).toContain('/MediaBox[0 0 113.386 85.039]'); expect(a).toContain('/PrintScaling/None');
   const off = Number(/startxref\n(\d+)/.exec(a)![1]); expect(a.slice(off, off + 4)).toBe('xref'); for (const [i, m] of [...a.slice(off).matchAll(/(\d{10}) 00000 n/g)].entries()) expect(a.slice(Number(m[1])).startsWith(i + 1 + ' 0 obj')).toBe(true);
-  expect(pages(100, { ...LABEL0, paper: 'a4' }).per).toBe(32); expect(await t({ paper: 'a4' }, 40)).toContain('/Count 2');
+  expect(pages(100, { ...LABEL0, paper: 'a4' }).per).toBe(36); expect(await t({ paper: 'a4' }, 40)).toContain('/Count 2');
   const h = printHtml(['a', 'b'], { ...LABEL0, w: 50, copies: 2 }, '<x>'); expect(h).toContain('@page{size:50mm 30mm;margin:0}'); expect(h.match(/<section>/g)).toHaveLength(4); expect(h).toContain('&lt;x&gt;');
 });

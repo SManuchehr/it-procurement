@@ -22,9 +22,11 @@ export function qr(url: string): boolean[][] {
 /** White field for the mark in the centre, in modules: about 11% of the code, level H restores up to 30%. */
 export const MARK = { w: 17, h: 11 }, QUIET = 4;
 
+/** Dots per mm. An ordinary printer is about 600 dpi: finer steps let the code fill the label instead of falling to the next whole dot of a label printer. */
+const dots = (o: LabelOpt) => (o.paper === 'a4' ? 24 : o.dpi === 203 ? 8 : o.dpi / 25.4);
 /** Places on the label, in dots. */
 export function layout(n: number, o: LabelOpt, extra: number) {
-  const d = o.dpi === 203 ? 8 : o.dpi / 25.4, mm = (x: number) => Math.round(x * d), cl = (x: number, a: number, b: number) => mm(Math.min(b, Math.max(a, x)));
+  const d = dots(o), mm = (x: number) => Math.round(x * d), cl = (x: number, a: number, b: number) => mm(Math.min(b, Math.max(a, x)));
   const W = Math.round(o.w * d), H = Math.round(o.h * d), pad = mm(1), title = cl(o.h * 0.085, 2.2, 5), num = cl(o.h * 0.085, 2.4, 5), small = cl(o.h * 0.07, 1.9, 3.6), gap = mm(0.4);
   const text = title + num + extra * (small + gap), mod = Math.max(1, Math.floor(Math.min(H - 2 * pad - text, W) / (n + 2 * QUIET)));
   const side = (n + 2 * QUIET) * mod, top = Math.max(0, Math.floor((H - text - side) / 2));
@@ -33,10 +35,8 @@ export function layout(n: number, o: LabelOpt, extra: number) {
 /** Phones read a printed code with confidence from this size of a module, mm. */
 export const FINE = 0.33;
 
-/** Pixels per dot: letters are smoother, lines of the code still fall on whole dots. */
-const PX = 3;
 export function drawLabel(a: Asset, o: LabelOpt): { canvas: HTMLCanvasElement; mmMod: number } {
-  const M = qr(assetUrl(a.inv)), n = M.length, extra = [o.name && aName(a), o.cat && catOf(a.type || a.name).name].filter(Boolean) as string[], g = layout(n, o, extra.length);
+  const M = qr(assetUrl(a.inv)), n = M.length, extra = [o.name && aName(a), o.cat && catOf(a.type || a.name).name].filter(Boolean) as string[], g = layout(n, o, extra.length), PX = o.paper === 'a4' ? 1 : 3; // pixels per dot: letters are smoother, lines of the code still fall on whole dots
   const canvas = document.createElement('canvas'); canvas.width = g.W * PX; canvas.height = g.H * PX;
   const c = canvas.getContext('2d', { willReadFrequently: true })!; c.fillStyle = '#fff'; c.fillRect(0, 0, canvas.width, canvas.height); c.fillStyle = '#000'; c.scale(PX, PX);
   const line = (t: string, y: number, h: number, wide = false) => {
@@ -56,11 +56,18 @@ export function drawLabel(a: Asset, o: LabelOpt): { canvas: HTMLCanvasElement; m
   return { canvas, mmMod: g.mmMod };
 }
 
-/** Where the labels lie on the pages: one per page of a roll, or a grid on A4. */
+/** Where the labels lie on the pages: one per page of a roll, or a grid on A4. Neighbours share the line to cut along. */
+const EDGE = 8, ROOM = { w: 210 - 2 * EDGE, h: 297 - 2 * EDGE };
 export function pages(count: number, o: LabelOpt): { w: number; h: number; at: [number, number][]; per: number } {
   if (o.paper === 'roll') return { w: o.w, h: o.h, at: [[0, 0]], per: 1 };
-  const G = 2, E = 8, nx = Math.max(1, Math.floor((210 - 2 * E + G) / (o.w + G))), ny = Math.max(1, Math.floor((297 - 2 * E + G) / (o.h + G)));
-  return { w: 210, h: 297, per: nx * ny, at: Array.from({ length: Math.min(count, nx * ny) }, (_, i) => [E + (i % nx) * (o.w + G), E + Math.floor(i / nx) * (o.h + G)]) };
+  const nx = Math.max(1, Math.floor(ROOM.w / o.w)), ny = Math.max(1, Math.floor(ROOM.h / o.h));
+  return { w: 210, h: 297, per: nx * ny, at: Array.from({ length: Math.min(count, nx * ny) }, (_, i) => [EDGE + (i % nx) * o.w, EDGE + Math.floor(i / nx) * o.h]) };
+}
+/** The size with the largest code at which all these labels fit on one A4 sheet; null when there are too many. */
+export function oneSheet(count: number, o: LabelOpt, extra: number): { w: number; h: number } | null {
+  let best: { w: number; h: number } | null = null, top = 0; const half = (x: number, max: number) => Math.min(max, Math.floor(x * 2) / 2);
+  for (let nx = 1; nx <= ROOM.w / 20; nx++) { const w = half(ROOM.w / nx, 60), h = half(ROOM.h / Math.ceil(count / nx), 40); if (w < 20 || h < 20) continue; const m = layout(41, { ...o, paper: 'a4', w, h }, extra).mmMod + w * h * 1e-6; if (m > top) { top = m; best = { w, h }; } }
+  return best;
 }
 
 /* ---------- PDF ---------- */

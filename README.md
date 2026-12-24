@@ -8,6 +8,7 @@
 - [Вход через Active Directory](docs/active-directory.md): шлюз, подключение, диагностика
 - [QR-этикетки и инвентаризация с телефона](docs/qr.md): номера, печать, термопринтер, сканирование
 - [Архитектура, данные, роли](docs/architecture.md)
+- [Разработчику](CONTRIBUTING.md): запуск без рабочей базы, тесты, Pull Request
 
 ## Как открыть
 - В интернете: https://smanuchehr.github.io/it-procurement/ — вход через Google или по почте и паролю.

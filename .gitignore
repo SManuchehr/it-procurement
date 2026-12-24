@@ -9,3 +9,4 @@ dist/
 public/vendor/
 *.tsbuildinfo
 public/hr-sheets.txt
+*-debug.log
