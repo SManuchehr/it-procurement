@@ -4,7 +4,7 @@ import { need, type T } from './db';
 import { daysTo, fd, norm, today, uid } from './util';
 import { cents, convert, fromC, left, rateFor, sum, sumC } from './money';
 import { parseSpec } from './grades';
-import { MAXPHOTO, putPhoto, type Photo } from './files';
+import { MAXPHOTO, putPhoto, type Photo } from './photo';
 import type { Budget, Ledger, Line, Offer, Purchase, Rate, Req, Supplier } from './model';
 import { notWaiting, rno, say, step, unitsIn, type Unit } from './ops';
 

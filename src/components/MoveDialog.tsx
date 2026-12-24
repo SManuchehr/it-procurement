@@ -12,6 +12,7 @@ import { fd, today } from '../lib/util';
 import { aName, COND, FREE, hasAct, ISSUE, MOVEDOC, MOVES, OUT, TECH_STATES, type Asset, type Move } from '../lib/model';
 import { AssetTag, Confirm, Drawer, Inv, Star, Tabs, typed } from './bits';
 import { PhotoRow } from './Photos';
+import { Pics } from './Pics';
 import { openLabels } from './Labels';
 import { sure } from './Sure';
 import { saveAct } from './Handover';
@@ -122,6 +123,7 @@ function Body({ a, hist, first }: { a: Asset; hist?: number; first?: string }) {
               {ed && <div className={acts}><button type="submit" className={btn.hot} disabled={busy}>Сохранить карточку</button>{a.status === FREE && !a.pur && may('req.delete') && <Confirm className={cx(btn.warn, 'ml-auto')} ask={'Удалить ' + a.inv + ' из реестра?'} text="Карточка удалится вместе с историей без возможности вернуть." ok="Удалить" onConfirm={async () => { if ((await act((t) => delAsset(t, a.id), a.inv + ' удалено из реестра')) !== undefined) closeMove(); }}>Внесено по ошибке: удалить</Confirm>}</div>}
             </fieldset>
           </form>
+          <Pics a={a} />
           {may('settings') && <NumberForm a={a} />}
           {!!photos?.length && <section className={panel}><PhotoRow ids={photos} /></section>}
         </div>)}

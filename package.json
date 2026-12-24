@@ -1,7 +1,7 @@
 {
   "name": "it-procurement",
   "private": true,
-  "version": "4.8.1",
+  "version": "4.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,11 +10,12 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "postinstall": "node -e \"const f=require('fs');f.mkdirSync('public/vendor',{recursive:true});f.copyFileSync('node_modules/html-docx-js/dist/html-docx.js','public/vendor/html-docx.js')\"",
+    "postinstall": "node scripts/vendor.mjs",
     "dev:ad": "vite --mode adstand",
     "dev:local": "npm run sheets && vite --mode localtest"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "docxtemplater": "^3.47.4",
     "firebase": "^10.14.1",
     "html-docx-js": "^0.3.1",
@@ -23,6 +24,7 @@
     "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "tesseract.js": "^7.0.0",
     "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {

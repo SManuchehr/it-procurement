@@ -12,6 +12,12 @@ const load = () => (reader ||= Promise.all([import('zxing-wasm/reader'), import(
   return async (im: ImageData, serial?: boolean) => (await z.readBarcodes(im, { formats: serial ? ['Code128', 'Code39Std', 'Code93', 'DataMatrix', 'QRCode'] : ['QRCode'], maxNumberOfSymbols: serial ? 8 : 1, tryHarder: true })).map((r) => r.text).filter(Boolean);
 }).catch((e) => { reader = null; throw e; }));
 
+/** Codes on a photo: the QR code of our label or, for a sticker of a manufacturer, all its barcodes. */
+export async function codesOn(f: Blob, serial?: boolean): Promise<string[]> {
+  const b = await createImageBitmap(f), k = Math.min(1, (serial ? 2200 : 1600) / Math.max(b.width, b.height)), cv = document.createElement('canvas'); cv.width = b.width * k; cv.height = b.height * k;
+  const c = cv.getContext('2d')!; c.drawImage(b, 0, 0, cv.width, cv.height); b.close(); return (await load())(c.getImageData(0, 0, cv.width, cv.height), serial);
+}
+
 /* ---------- sound: heard without looking at the screen ---------- */
 let audio: AudioContext | null = null;
 export type Tone = 'ok' | 'again' | 'bad';
@@ -26,8 +32,8 @@ export function signal(t: Tone) {
 const why = (e: any) => (!window.isSecureContext || !navigator.mediaDevices ? 'Камера работает только по защищённому адресу https://.' : e?.name === 'NotAllowedError' ? 'Нет доступа к камере. Разрешите его в настройках сайта в браузере и нажмите «Включить камеру».' : e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? 'Камера не найдена.' : e?.name === 'NotReadableError' ? 'Камера занята другим приложением. Закройте его и попробуйте снова.' : 'Камера не включилась. Попробуйте ещё раз или введите номер.');
 
 /** onCode gets the text of every new code; the same one is reported again only after it has left the picture for a moment. */
-/** serial: reads the barcodes of the manufacturer, and the number is typed in elsewhere. */
-export function Scanner({ onCode, serial, children }: { onCode: (text: string) => void; serial?: boolean; children?: ReactNode }) {
+/** serial: reads the barcodes of the manufacturer, and the number is typed in elsewhere. live: photos are taken elsewhere too. */
+export function Scanner({ onCode, serial, live, children }: { onCode: (text: string) => void; serial?: boolean; live?: boolean; children?: ReactNode }) {
   const video = useRef<HTMLVideoElement>(null), say = useRef(onCode), [state, setState] = useState<'wait' | 'on' | 'off'>('wait'), [err, setErr] = useState(''), [go, setGo] = useState(0), [lamp, setLamp] = useState<null | boolean>(null), [typed, setTyped] = useState('');
   const track = useRef<MediaStreamTrack | null>(null); say.current = onCode;
   useEffect(() => {
@@ -60,7 +66,7 @@ export function Scanner({ onCode, serial, children }: { onCode: (text: string) =
   const light = async () => { try { await track.current?.applyConstraints({ advanced: [{ torch: !lamp } as MediaTrackConstraintSet] }); setLamp(!lamp); } catch { setLamp(null); } };
   const photo = async (f: File) => {
     setErr('');
-    try { const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height)), cv = document.createElement('canvas'); cv.width = b.width * k; cv.height = b.height * k; const c = cv.getContext('2d')!; c.drawImage(b, 0, 0, cv.width, cv.height); const L = await (await load())(c.getImageData(0, 0, cv.width, cv.height), serial); if (L.length) L.forEach((t) => say.current(t)); else setErr(serial ? 'На снимке нет читаемого штрихкода. Снимите ближе и ровнее или введите номер.' : 'На снимке нет читаемого QR-кода. Снимите ближе и ровнее или введите номер.'); } catch { setErr('Не удалось прочитать снимок.'); }
+    try { const L = await codesOn(f, serial); if (L.length) L.forEach((t) => say.current(t)); else setErr(serial ? 'На снимке нет читаемого штрихкода. Снимите ближе и ровнее или введите номер.' : 'На снимке нет читаемого QR-кода. Снимите ближе и ровнее или введите номер.'); } catch { setErr('Не удалось прочитать снимок.'); }
   };
   const enter = (e: FormEvent) => { e.preventDefault(); const t = typed.trim(); if (t) { setTyped(''); say.current(t); } };
   return (
@@ -73,8 +79,8 @@ export function Scanner({ onCode, serial, children }: { onCode: (text: string) =
       </div>
       {state === 'on' && err && <p className="text-wait" role="alert">{err}</p>}
       {children}
-      <form className="flex gap-2" onSubmit={enter}>{!serial && <><input className="min-w-0 flex-1" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Номер с этикетки или S/N" aria-label="Ввести номер вручную" autoCapitalize="characters" autoComplete="off" spellCheck={false} /><button type="submit" className={cx(typed.trim() && btn.hot)} disabled={!typed.trim()}>Найти</button></>}
-        <label className={cx(fileBtn, !serial && 'px-3')} title="Прочитать код с фотографии"><ImageUp size={18} /><span className={cx(!serial && 'sr-only')}>Прочитать код с фотографии</span><input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) photo(f); }} /></label></form>
+      {!live && <form className="flex gap-2" onSubmit={enter}>{!serial && <><input className="min-w-0 flex-1" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Номер с этикетки или S/N" aria-label="Ввести номер вручную" autoCapitalize="characters" autoComplete="off" spellCheck={false} /><button type="submit" className={cx(typed.trim() && btn.hot)} disabled={!typed.trim()}>Найти</button></>}
+        <label className={cx(fileBtn, !serial && 'px-3')} title="Прочитать код с фотографии"><ImageUp size={18} /><span className={cx(!serial && 'sr-only')}>Прочитать код с фотографии</span><input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) photo(f); }} /></label></form>}
       <p className={note}>{serial ? 'Наведите камеру на штрихкод S/N на наклейке производителя.' : 'Наведите камеру на этикетку. Если она повреждена, введите номер вручную.'}</p>
     </div>
   );

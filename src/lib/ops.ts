@@ -6,6 +6,7 @@ import { aName, BAD, FIX, FREE, ISSUE, MOVES, OFF, OUT, RES, USE, type Asset, ty
 import { fit, gradeOf } from './grades';
 import { INVRE, numText, RENUM, seqOf, topSeq } from './invno';
 import { roleCan } from './roles';
+import { dropPhoto, MAXPHOTO, putPhoto, unitRef, type Photo } from './photo';
 
 export const rno = (r: { year: number; no: number }) => r.year + '-' + String(r.no).padStart(3, '0');
 /** Every action on a request says what it did. Whoever acts takes the request over, so HR no longer corrects it from the table. */
@@ -258,15 +259,33 @@ export async function closeRepair(t: T, id: string, res: string) {
   t.put('repairs', id, { ...r, status: 'done', res: res.trim().slice(0, 500), done: today() }); t.note('Заявка на ремонт', r.inv + ': ' + res.trim());
 }
 /** Equipment that was bought before or outside a request: goes to the register at once. */
-export const addAssets = (t: T, v: Partial<Asset>, sns: string[]) => addUnits(t, (sns.length ? sns : ['']).map((sn) => ({ ...v, sn })));
-export async function addUnits(t: T, L: Partial<Asset>[], from = 'Внесено вручную'): Promise<string[]> {
+export const addAssets = (t: T, v: Partial<Asset>, sns: string[], photos: Photo[] = []) => addUnits(t, (sns.length ? sns : ['']).map((sn) => ({ ...v, sn })), undefined, photos);
+/** Photos taken of several units at once are kept one time and shown in the card of each. */
+export async function addUnits(t: T, L: Partial<Asset>[], from = 'Внесено вручную', photos: Photo[] = []): Promise<string[]> {
+  need(photos.length <= MAXPHOTO, 'Не больше ' + MAXPHOTO + ' фото');
   for (const v of L) need(v.type?.trim(), 'Укажите тип оборудования');
-  checkSn(L.map((v) => v.sn || '')); const inv = await newInv(t, L.map((v) => v.type!));
+  checkSn(L.map((v) => v.sn || '')); const inv = await newInv(t, L.map((v) => v.type!)), ids = L.map(() => uid()), pics = photos.map((p) => ({ id: putPhoto(t, p, unitRef(ids[0])), d: today(), by: t.me.name }));
   L.forEach((v, i) => {
-    const a: Asset = { id: uid(), inv: inv[i], type: '', vendor: '', model: '', params: '', cond: 'Новый', sn: '', ...v, status: FREE, res: '', chk: false, holder: '', hmail: '', pos: '', dept: '', since: v.acc, hist: [{ d: v.acc || today(), a: 'Постановка на учёт', txt: from, by: t.me.name }] };
+    const a: Asset = { id: ids[i], inv: inv[i], type: '', vendor: '', model: '', params: '', cond: 'Новый', sn: '', ...v, ...(pics.length ? { pics } : {}), status: FREE, res: '', chk: false, holder: '', hmail: '', pos: '', dept: '', since: v.acc, hist: [{ d: v.acc || today(), a: 'Постановка на учёт', txt: from, by: t.me.name }] };
     a.name = aName(a); t.put('assets', a.id, a);
   });
   t.note('Постановка на учёт', inv.join(', ')); return inv;
+}
+export const PICS = 'Фото состояния', MAXPICS = 30;
+/** How the unit looks now. Not a movement, so IT staff may do it too. */
+export async function addPics(t: T, id: string, photos: Photo[], txt = '') {
+  const a = await getAsset(t, id), c = txt.trim().slice(0, 200); need(photos.length, 'Добавьте фото'); need(photos.length <= MAXPHOTO, 'Не больше ' + MAXPHOTO + ' фото за один раз'); need(a.status !== OFF, 'Оборудование списано');
+  need((a.pics || []).length + photos.length <= MAXPICS, 'У единицы может быть не больше ' + MAXPICS + ' фото: уберите ненужные');
+  a.pics = [...(a.pics || []), ...photos.map((p) => ({ id: putPhoto(t, p, unitRef(id)), d: today(), by: t.me.name, ...(c ? { txt: c } : {}) }))];
+  a.hist = [...(a.hist || []), { d: today(), a: PICS, txt: 'добавлено: ' + photos.length + (c ? '. ' + c : ''), by: t.me.name }];
+  t.put('assets', id, a); t.note(PICS, a.inv + ': добавлено ' + photos.length + (c ? ' (' + c + ')' : ''));
+}
+/** The picture goes too, unless units added together with this one show it. */
+const lone = (pic: string, id: string) => !Object.values(S.assets).some((x) => x.id !== id && x.pics?.some((p) => p.id === pic));
+export async function dropPic(t: T, id: string, pic: string) {
+  const a = await getAsset(t, id); need(a.pics?.some((p) => p.id === pic), 'Это фото уже удалено'); need(a.status !== OFF, 'Оборудование списано');
+  a.pics = a.pics!.filter((p) => p.id !== pic); a.hist = [...(a.hist || []), { d: today(), a: PICS, txt: 'удалено одно фото', by: t.me.name }];
+  if (lone(pic, id)) dropPhoto(t, pic); t.put('assets', id, a); t.note(PICS, a.inv + ': удалено фото');
 }
 /** Fields that are filled in for units already in the register, by phone or from a file. */
 export const FILL = { type: 'тип', vendor: 'производитель', model: 'модель', params: 'параметры', sn: 'S/N', cond: 'состояние', acc: 'дата учёта', war: 'гарантия', cost: 'стоимость', cur: 'валюта', loc: 'место' } as const;
@@ -298,7 +317,7 @@ export async function editAsset(t: T, id: string, v: Partial<Asset>) {
 }
 export async function delAsset(t: T, id: string) {
   const a = await getAsset(t, id); need(a.status === FREE && !a.res, 'Удалить можно только свободную единицу. Используйте списание');
-  need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); const used = await t.get('inv', a.inv); t.del('assets', id); if (!used) t.put('inv', a.inv, { asset: id, inv: a.inv }); t.note('Удаление', a.inv + ' ' + aName(a));
+  need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); const used = await t.get('inv', a.inv); t.del('assets', id); for (const p of a.pics || []) if (lone(p.id, id)) dropPhoto(t, p.id); if (!used) t.put('inv', a.inv, { asset: id, inv: a.inv }); t.note('Удаление', a.inv + ' ' + aName(a));
 }
 export async function delReq(t: T, id: string) {
   const r = await getReq(t, id);

@@ -3,13 +3,14 @@ import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ClipboardCheck, MapPin, QrCode, ScanLine, Wrench } from 'lucide-react';
 import { act, S } from '../lib/store';
 import { can, scope } from '../lib/roles';
-import { askRepair, BROKEN, CHECKED, closeRepair, faultsOf, setPlace } from '../lib/ops';
+import { askRepair, BROKEN, CHECKED, closeRepair, faultsOf, PICS, setPlace } from '../lib/ops';
 import { catOf, findUnit } from '../lib/invno';
 import { mark, mayMark, scopeName } from '../lib/stocktake';
 import { aName, FIX, MOVES, OFF, type Move } from '../lib/model';
 import { sum } from '../lib/money';
 import { fd } from '../lib/util';
 import { AssetTag, Inv, Loading } from './bits';
+import { Pics } from './Pics';
 import { movesOf, NAME, openMove } from './MoveDialog';
 import { openLabels } from './Labels';
 import { Scanner, signal } from './Scanner';
@@ -32,7 +33,7 @@ export function Scan() {
   );
 }
 
-const SERVICE = [MOVES[2], MOVES[3], CHECKED, BROKEN];
+const SERVICE = [MOVES[2], MOVES[3], CHECKED, BROKEN, PICS];
 const Facts = ({ L }: { L: [string, ReactNode][] }) => <dl className="m-0 grid gap-x-6 sm:grid-cols-2">{L.filter(([, v]) => v).map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-t border-t-rule py-2 sm:[&:nth-child(2)]:border-t-0 first:border-t-0"><dt className="shrink-0 text-mute">{k}</dt><dd className="m-0 text-right wrap-anywhere">{v}</dd></div>)}</dl>;
 const Hist = ({ L }: { L: Move[] }) => <ul className="m-0 mt-2 grid list-none gap-2.5 p-0">{L.slice().reverse().map((h, i) => <li key={i} className="flex gap-3"><span className="w-20 shrink-0 text-mute tabular-nums">{fd(h.d)}</span><span className="min-w-0 wrap-anywhere">{h.a}{(h.txt || h.why) && <span className={cx(note, 'block')}>{[h.txt, h.why !== h.txt && h.why].filter(Boolean).join('. ')}</span>}{h.by && <span className={cx(note, 'block')}>{h.by}</span>}</span></li>)}</ul>;
 
@@ -64,6 +65,7 @@ export function Unit({ code }: { code: string }) {
           <button type="submit" className={btn.hot} disabled={busy}>{ask === 'fix' ? 'Отправить' : ask === 'done' ? 'Закрыть заявку' : 'Сохранить'}</button><button type="button" onClick={() => setAsk('')}>Отмена</button></form>}
       </section>}
       <section className={cx(panel, 'mb-4')}><Facts L={[['Инвентарный номер', a.inv], ['Категория', catOf(a.type || a.name).name], ['Наименование', a.type || a.name], ['Производитель', a.vendor], ['Модель', a.model], ['Серийный номер', a.sn], ['Характеристики', a.params], ['Состояние', a.cond], ['Дата приобретения', fd(a.acc)], ['Стоимость', can('commerce') && Number(a.cost) ? sum(a.cost, a.cur || S.org.cur) : ''], ['Гарантия до', fd(a.war)], ['Место', a.loc], ['Сотрудник', a.holder], ['Подразделение', a.dept], ['Прежние номера', (a.old || []).map((o) => o.inv).join(', ')]]} /></section>
+      <Pics a={a} className="mb-4" />
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <section className={panel}><h2 className="text-base">Перемещения</h2>{H.some((h) => !SERVICE.includes(h.a)) ? <Hist L={H.filter((h) => !SERVICE.includes(h.a))} /> : <p className="mt-2 text-mute">Перемещений не было.</p>}</section>
         <section className={panel}><h2 className="text-base">Обслуживание</h2>{(() => { const L: Move[] = [...H.filter((h) => SERVICE.includes(h.a)), ...faultsOf(a.id).map((x) => ({ d: x.made.slice(0, 10), a: 'Заявка на ремонт', txt: x.txt + (x.res ? '. ' + x.res : ''), by: x.who }))].sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0)); return L.length ? <Hist L={L} /> : <p className="mt-2 text-mute">Ремонтов и проверок не было.</p>; })()}</section>

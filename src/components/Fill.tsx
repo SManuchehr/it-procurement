@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { act, S } from '../lib/store';
 import { fillAssets, snOwner, type Filled } from '../lib/ops';
-import { findUnit, INVRE, codeOf } from '../lib/invno';
+import { findUnit } from '../lib/invno';
+import { isLabel, serialOf } from '../lib/sticker';
 import { aName, OFF, type Asset } from '../lib/model';
 import { match } from '../lib/util';
 import { Find, Inv } from './bits';
@@ -12,10 +13,6 @@ import { Combo } from './Combo';
 import { btn, cx, lbl, note, panel } from '../ui';
 
 const NONE = 'б/н';
-/** Our label rather than a barcode of the manufacturer. */
-const isLabel = (t: string) => /#a-|\/assets\//i.test(t) || (/^NT-/i.test(codeOf(t)) && INVRE.test(codeOf(t).toUpperCase()));
-/** What a maker prints: links are of no use, "S/N:" in front is not part of the number. */
-const serialOf = (t: string) => { const x = t.replace(/^\s*(s\/?n|serial( ?(no|number))?)\s*[:#]\s*/i, '').trim(); return /^[\x21-\x7e]{4,40}$/.test(x) && !/:\/\//.test(x) ? x : ''; };
 export const blank = () => Object.values(S.assets).filter((a) => a.status !== OFF && !a.sample && (!a.sn || !a.loc));
 /** The place chosen last is offered for the next unit: a room is usually done at once. */
 let lastPlace = '';

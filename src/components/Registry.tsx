@@ -1,8 +1,10 @@
 // Asset register: status filters with counters, search, CSV export; a row opens the card with movements.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, FileSpreadsheet, Plus, QrCode, SlidersHorizontal, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
-import { addAssets } from '../lib/ops';
+import { addAssets, snOwner } from '../lib/ops';
+import type { Photo } from '../lib/files';
+import type { Sticker } from '../lib/sticker';
 import { keptFor } from '../lib/logic';
 import { can } from '../lib/roles';
 import { CURS } from '../lib/money';
@@ -12,6 +14,8 @@ import { addMonths, csvCell, days, daysTo, fd, match, today } from '../lib/util'
 import { BAD, COND, FIX, FREE, OFF, OUT, RES, USE, type Asset } from '../lib/model';
 import { AssetTag, Chips, Drawer, Find, Inv, Loading, Smp, Star, StarNote, typed, warSoon } from './bits';
 import { SheetForm } from './SheetForm';
+import { StickerBox } from './StickerBox';
+import { AddPhotos } from './Photos';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { openMove } from './MoveDialog';
@@ -36,30 +40,43 @@ function exportCsv(A: Asset[]) {
 const BLANK = { type: '', vendor: '', model: '', params: '', cond: 'Новый', cost: '', cur: S.org.cur, acc: today(), war: '', loc: 'Склад IT', sn: '' };
 /** Equipment bought before the system or without a request. One serial number per line, one unit per number. */
 function AddForm({ onClose }: { onClose: () => void }) {
-  const [f, setF] = useState({ ...BLANK, cur: S.org.cur }), [busy, setBusy] = useState(false), set = (k: keyof typeof BLANK) => (v: string) => setF({ ...f, [k]: v });
+  const [f, setF] = useState({ ...BLANK, cur: S.org.cur }), [busy, setBusy] = useState(false), [photos, setPhotos] = useState<Photo[]>([]), [codes, setCodes] = useState<string[]>([]), now = useRef(f), set = (k: keyof typeof BLANK) => (v: string) => setF({ ...f, [k]: v }); now.current = f;
   const I = (k: keyof typeof BLANK) => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value) });
   const sns = f.sn.split(/[\n;,]+/).map((x) => x.trim()).filter(Boolean), n = Math.max(1, sns.length);
+  const twins = sns.map((x) => [x, snOwner(x)] as const).filter(([, a]) => a);
+  // What was typed by hand stays. The first code goes to the serial numbers, the others are offered: a sticker has several.
+  const found = (x: Sticker) => {
+    const v = { ...now.current }, got: string[] = [];
+    for (const [k, l] of [['type', 'тип'], ['vendor', 'производитель'], ['model', 'модель'], ['params', 'параметры']] as const) if (x[k] && !v[k].trim()) { v[k] = x[k]!; got.push(l); }
+    if (x.sns[0] && !v.sn.trim()) { v.sn = x.sns[0]; got.push('серийный номер'); }
+    now.current = v; setF(v); if (x.sns.length) setCodes((L) => [...new Set([...L, ...x.sns])].slice(-8)); if (got.length) typed.on = true; return got;
+  };
+  const toggle = (c: string) => set('sn')((sns.includes(c) ? sns.filter((x) => x !== c) : [...sns, c]).join('\n'));
   const submit = async () => {
     const { sn: _sn, ...v } = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.trim()])) as typeof BLANK;
-    setBusy(true); const L = await sure({ title: 'Поставить на учёт?', text: 'Инвентарные номера присвоятся автоматически.', rows: [['Оборудование', [v.type, v.vendor, v.model].filter(Boolean).join(' ')], ['Единиц', n], ['Серийные номера', sns.join(', ')], ['Место', v.loc]], ok: 'Поставить на учёт' }, () => act((t) => addAssets(t, v, sns), (x) => 'Добавлено: ' + x[0] + (x.length > 1 ? ' – ' + x[x.length - 1] : ''))); setBusy(false);
+    setBusy(true); const L = await sure({ title: 'Поставить на учёт?', text: 'Инвентарные номера присвоятся автоматически.', rows: [['Оборудование', [v.type, v.vendor, v.model].filter(Boolean).join(' ')], ['Единиц', n], ['Серийные номера', sns.join(', ')], ['Место', v.loc], ['Фото', photos.length || '']], ok: 'Поставить на учёт' }, () => act((t) => addAssets(t, v, sns, photos), (x) => 'Добавлено: ' + x[0] + (x.length > 1 ? ' – ' + x[x.length - 1] : ''))); setBusy(false);
     if (L) { onClose(); openLabels(L); }
   };
-  return (
+  return (<>
+    <p className="mb-4">Для оборудования, которое уже есть в компании. Закупка новой техники идёт через заявку и попадает в реестр сама.</p>
+    <StickerBox onFound={found} />
     <form className={formGrid} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <p className="col-span-full">Для оборудования, которое уже есть в компании. Закупка новой техники идёт через заявку и попадает в реестр сама.</p>
       <label><span className={lbl}>Тип оборудования<Star /></span><Combo required list="dl-types" value={f.type} onChange={set('type')} /></label>
       <label><span className={lbl}>Производитель</span><Combo list="dl-vendors" value={f.vendor} onChange={set('vendor')} /></label>
       <label><span className={lbl}>Модель</span><input {...I('model')} /></label>
       <label><span className={lbl}>Состояние</span><select value={f.cond} onChange={(e) => set('cond')(e.target.value)}>{COND.map((c) => <option key={c}>{c}</option>)}</select></label>
       <label className="col-span-full"><span className={lbl}>Параметры</span><input {...I('params')} placeholder="CPU Ultra 7 256V/16GB/1TB/FHD+/16″" /></label>
-      <label className="col-span-full"><span className={lbl}>Серийные номера, каждый с новой строки</span><textarea rows={4} value={f.sn} onChange={(e) => set('sn')(e.target.value)} /></label>
+      <div className="col-span-full"><label><span className={lbl}>Серийные номера, каждый с новой строки</span><textarea className="w-full" rows={3} value={f.sn} onChange={(e) => set('sn')(e.target.value)} /></label>
+        {twins.map(([x, a]) => <p key={x} className="mt-1 text-xs text-bad" role="alert">{x} уже в реестре: {a!.inv}</p>)}
+        {codes.some((c) => !sns.includes(c)) && <div className="mt-2"><p className={note}>Коды с наклейки. Сверьте с надписью S/N и нажмите нужный, чтобы добавить или убрать.</p><div className="mt-1.5 flex flex-wrap gap-2">{codes.map((c) => <button key={c} type="button" aria-pressed={sns.includes(c)} className={cx('font-normal wrap-anywhere', sns.includes(c) && 'border-acc bg-sel text-accink')} onClick={() => toggle(c)}>{c}</button>)}</div></div>}</div>
       <label><span className={lbl}>Принято на учёт<Star /></span><input type="date" required {...I('acc')} /></label>
       <div><label><span className={lbl}>Гарантия до</span><input type="date" {...I('war')} /></label><span className="mt-1 flex gap-3">{[12, 24, 36].map((m) => <button key={m} type="button" className={cx(btn.link, 'text-xs')} onClick={() => set('war')(addMonths(f.acc, m))}>{m} мес.</button>)}</span></div>
       <label><span className={lbl}>Стоимость за единицу</span><span className="flex gap-2"><input type="number" step="any" min="0" {...I('cost')} /><select aria-label="Валюта" className="w-24 flex-none" value={f.cur} onChange={(e) => set('cur')(e.target.value)}>{[...new Set([S.org.cur, ...CURS])].map((c) => <option key={c}>{c}</option>)}</select></span></label>
       <label><span className={lbl}>Место хранения</span><Combo list="dl-locs" value={f.loc} onChange={set('loc')} /></label>
+      <div className="col-span-full"><AddPhotos small title="Фото состояния" list={photos} set={(x) => { typed.on = true; setPhotos(x); }} />{n > 1 && photos.length > 0 && <p className={cx(note, 'mt-1')}>Фото попадут в карточку каждой из {n} единиц.</p>}</div>
       <StarNote />
-      <div className={acts}><button type="submit" className={btn.hot} disabled={busy}>{n > 1 ? 'Добавить единиц: ' + n : 'Добавить'}</button><button type="button" onClick={onClose}>Отмена</button></div>
-    </form>
+      <div className={acts}><button type="submit" className={btn.hot} disabled={busy || twins.length > 0}>{n > 1 ? 'Добавить единиц: ' + n : 'Добавить'}</button><button type="button" onClick={onClose}>Отмена</button></div>
+    </form></>
   );
 }
 

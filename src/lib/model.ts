@@ -104,7 +104,10 @@ export interface Asset {
   cur?: string; pur?: string;
   /** Former inventory numbers: labels with them still lead here. */
   old?: { inv: string; d: string; by?: string }[];
+  /** Photos of its condition; the pictures themselves are in files. */
+  pics?: Pic[];
 }
+export interface Pic { id: string; d: string; by?: string; txt?: string }
 /** A fault reported by an employee or IT; taken care of when the unit goes to repair or the report is closed. */
 export interface Repair { id: string; asset: string; inv: string; name: string; holder: string; dept: string; txt: string; status: 'new' | 'done'; who: string; mail: string; made: string; res?: string; done?: string; by?: string; at?: string }
 

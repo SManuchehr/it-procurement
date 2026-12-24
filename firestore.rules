@@ -177,9 +177,19 @@ service cloud.firestore {
     match /suppliers/{id} { allow read: if commerce(); allow create, update: if may('suppliers', ['sysadmin', 'editor', 'buyer']) && mine(); allow delete: if removes(); }
     match /rates/{id} { allow read: if commerce(); allow create: if (buying() || finance()) && mine() && N().rate > 0; }
     match /files/{id} {
-      // Предложения прикладывает закупка, фото при приёмке — склад.
-      allow read: if commerce(); allow create: if (buying() || stock()) && mine();
-      match /parts/{n} { allow read: if commerce(); allow create: if buying() || stock(); }
+      // Предложения прикладывает закупка, фото при приёмке — склад. Фото состояния техники (ref «a-…») видит весь персонал,
+      // добавляют и убирают склад и IT. Файлы закупок изменить и удалить нельзя.
+      function unitPic(d) { return d.get('ref', '').matches('a-.*'); }
+      function parent() { return get(/databases/$(database)/documents/files/$(id)).data; }
+      function parentAfter() { return getAfter(/databases/$(database)/documents/files/$(id)).data; }
+      allow read: if commerce() || (unitPic(O()) && staff());
+      allow create: if (buying() || stock() || (unitPic(N()) && hands())) && mine();
+      allow delete: if unitPic(O()) && (stock() || hands() || removes());
+      match /parts/{n} {
+        allow read: if commerce() || (staff() && unitPic(parent()));
+        allow create: if buying() || stock() || (hands() && unitPic(parentAfter()));
+        allow delete: if (stock() || hands() || removes()) && unitPic(parent());
+      }
     }
     match /docs/{id} { allow read: if commerce(); allow create: if (staff() || may('dept', ['head'])) && writer() && mine(); }
 
