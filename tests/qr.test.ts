@@ -50,3 +50,8 @@ test('PDF и печать: размер страницы равен этикет
   expect(pages(100, { ...LABEL0, paper: 'a4' }).per).toBe(36); expect(await t({ paper: 'a4' }, 40)).toContain('/Count 2');
   const h = printHtml(['a', 'b'], { ...LABEL0, w: 50, copies: 2 }, '<x>'); expect(h).toContain('@page{size:50mm 30mm;margin:0}'); expect(h.match(/<section>/g)).toHaveLength(4); expect(h).toContain('&lt;x&gt;');
 });
+test('ссылка на бота Telegram читается буква в букву', async () => {
+  const url = 'https://t.me/navtech_it_bot?start=80c5eacs70YfhxrsxcpLkf1i', M = qr(url, true), n = M.length + 8, k = 4, d = new Uint8ClampedArray((n * k) ** 2 * 4).fill(255);
+  M.forEach((R, y) => R.forEach((v, x) => { if (v) for (let i = 0; i < k * k; i++) { const p = (((y + 4) * k + Math.floor(i / k)) * n * k + (x + 4) * k + (i % k)) * 4; d[p] = d[p + 1] = d[p + 2] = 0; } }));
+  expect((await readBarcodes({ data: d, width: n * k, height: n * k } as ImageData, { formats: ['QRCode'] }))[0]?.text).toBe(url);
+});

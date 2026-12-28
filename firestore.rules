@@ -76,6 +76,22 @@ service cloud.firestore {
     // Журнал входов и синхронизаций пишет только шлюз.
     match /adlog/{id} { allow read: if access(); }
 
+    // Telegram: подключённые чаты, одноразовые коды ссылок и отметки «уже сообщено». Чаты записывает и коды читает только скрипт бота,
+    // он работает от имени администратора. m-почта: сам человек; s-строка списка сотрудников, r-заявка: ссылку даёт тот, кто ведёт заявки.
+    function links() { return creates() || hiring() || process() || issuing(); }
+    function tgOf(c, k) { return links() && (staff() || inDept(get(/databases/$(database)/documents/$(c)/$(k)).data.dept)); }
+    function tied(k) { return k == 'm-' + email() ? anyRole() : k.matches('s-.+') ? tgOf('staff', k[2:k.size()]) : k.matches('r-.+') && tgOf('requests', k[2:k.size()]); }
+    match /tg/{id} {
+      allow get: if (id == 'state' && anyRole()) || tied(id) || access();
+      allow list, create, update: if access();
+      allow delete: if access() || (id != 'state' && tied(id));
+    }
+    match /tgseen/{id} { allow read, write: if access(); }
+    match /tgcodes/{id} {
+      allow read, delete: if access();
+      allow create: if mine() && id.size() >= 20 && N().until is int && N().until < request.time.toMillis() + 691200000 && tied(N().to);
+    }
+
     match /roles/{id} {
       allow read: if known() && (id == email() || access());
       allow create: if id != email() && (boss() || (access() && !strong(N().role)));

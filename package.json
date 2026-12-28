@@ -1,11 +1,11 @@
 {
   "name": "it-procurement",
   "private": true,
-  "version": "4.10.0",
+  "version": "4.11.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "sheets": "vite build -c vite.sheets.config.ts",
+    "sheets": "vite build -c vite.sheets.config.ts && vite build -c vite.sheets.config.ts --mode bot",
     "build": "tsc -b && npm run sheets && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",

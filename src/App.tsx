@@ -24,6 +24,7 @@ import { LabelsDialog } from './components/Labels';
 import { Scan, Unit } from './components/Unit';
 import { Sure } from './components/Sure';
 import { Search } from './components/Search';
+import { TgJoin } from './components/Telegram';
 import { Logo } from './components/Logo';
 import { Login } from './components/Login';
 import { cx } from './ui';
@@ -128,6 +129,7 @@ export function App({ firebase }: { firebase: boolean }) {
           <button type="button" className="mb-3 justify-start gap-2.5 border-sidesel bg-sidehov px-3 font-normal text-sidetext hover:bg-sidesel" onClick={() => { setMenu(false); setSrch(true); }}><Loupe size={16} />Найти<kbd className="ml-auto font-sans text-2xs text-sidemute">Ctrl K</kbd></button>
           <nav className="grid gap-0.5" aria-label="Разделы">{MAIN.filter(([k]) => sees(k)).map(link)}</nav>
           <nav className="mt-auto grid gap-0.5 pt-4" aria-label="Справочники и настройки">{MORE.filter(([k]) => sees(k)).map(link)}</nav>
+          <TgJoin className={sideBtn} />
           <ThemeButton />
           {fresh && <button type="button" className="justify-start gap-2.5 border-sidesel bg-sidesel px-3 text-white hover:bg-sidehov" onClick={() => location.reload()}><RefreshCw size={18} />Обновить приложение</button>}
           <div className="mt-2 grid gap-1 border-t border-t-sidehov px-3 pt-3 text-2xs text-sidemute">

@@ -6,6 +6,7 @@ import { decode, memoryDb, runOp, Stop, T, type Db, type Doc } from './db';
 import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Ledger, type Org, type Person, type Purchase, type Rate, type Repair, type Req, type Supplier, type Tpl } from './model';
 import type { Grade } from './grades';
 import type { Check } from './stocktake';
+import type { Tg, TgState } from './tg';
 import { upgradeAll } from './migrate';
 import { roleCan, scopeOf, type RoleDef } from './roles';
 
@@ -35,6 +36,8 @@ export const S = {
   pending: 0,
   mode: 'Загрузка данных…',
   me: null as Account | null,
+  /** Telegram bot: its state, and the own chat. mine: undefined not known yet, null not connected. */
+  tg: {} as { state?: TgState; mine?: Tg | null },
   /** Access list, loaded for administrators. */
   acc: null as Access[] | null,
 };
@@ -140,6 +143,7 @@ export function attachMemory(docs: Map<string, Doc>, save?: () => void) {
     const me = S.me, sc = me ? scopeOf(me.role) : 'all', only = <X extends object>(m: Record<string, X>, f: (x: any) => boolean) => Object.fromEntries(Object.entries(m).filter(([, x]) => f(x)));
     if (me && sc === 'dept') { const f = (x: any) => x.dept === me.dept; S.reqs = only(S.reqs, f); S.assets = only(S.assets, f); S.staff = only(S.staff, f); }
     if (me && sc === 'own') { S.reqs = only(S.reqs, (r) => r.empMail === me.email); S.assets = only(S.assets, (a) => a.hmail === me.email); S.staff = {}; }
+    S.tg = { state: docs.get('tg/state') as TgState | undefined, mine: me ? (docs.get('tg/m-' + me.email) as Tg | undefined) || null : undefined };
     if (me && sc !== 'all') S.repairs = only(S.repairs, (x) => x.mail === me.email);
     emit();
   };

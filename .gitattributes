@@ -1,1 +1,2 @@
 gateway/deploy/* text eol=lf
+docker/* text eol=lf

@@ -1,0 +1,16 @@
+server {
+  listen 80;
+  server_tokens off;
+  root /usr/share/nginx/html;
+  gzip on;
+  gzip_types text/css application/javascript application/json image/svg+xml text/plain application/wasm;
+  add_header X-Content-Type-Options nosniff;
+  add_header X-Frame-Options SAMEORIGIN;
+
+  # Страница всегда свежая, файлы сборки с отпечатком в имени хранятся долго.
+  location / { try_files $uri $uri/ =404; expires -1; }
+  location /assets/ { try_files $uri =404; expires 1y; }
+
+  # ITP_DATA: shared — общая база, local — данные только в этом браузере.
+  location = /config.js { alias /usr/share/nginx/config/${ITP_DATA}.js; expires -1; }
+}

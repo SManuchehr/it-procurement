@@ -12,7 +12,7 @@ const fields = (o: Doc) => Object.fromEntries(Object.entries(o).filter(([, v]) =
 const dec = (v: Doc): any => 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? Number(v.doubleValue) : 'booleanValue' in v ? v.booleanValue : 'timestampValue' in v ? v.timestampValue : 'arrayValue' in v ? (v.arrayValue.values || []).map(dec) : 'mapValue' in v ? plain(v.mapValue.fields) : null;
 const plain = (f?: Doc): Doc => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, dec(v as Doc)]));
 
-export interface Store { get: (path: string) => Promise<Doc | undefined>; list: (col: string) => Promise<[string, Doc][]>; db: Db }
+export interface Store { get: (path: string) => Promise<Doc | undefined>; list: (col: string) => Promise<[string, Doc][]>; /** Records with the server time ts later than this. */ since: (col: string, ts: string) => Promise<[string, Doc][]>; db: Db }
 export function restStore(http: Http, project: string, token: string, me: () => Account | null, host = 'https://firestore.googleapis.com', pre = ''): Store {
   const root = `projects/${project}/databases/(default)/documents`, url = host + '/v1/' + root;
   const call = async (method: 'get' | 'post', u: string, body?: unknown) => {
@@ -27,6 +27,7 @@ export function restStore(http: Http, project: string, token: string, me: () => 
   return {
     get: async (p) => (await read(p))?.v,
     list: async (col) => { const out: [string, Doc][] = []; let next = ''; do { const r = await call('get', url + '/' + path(col) + '?pageSize=300' + (next ? '&pageToken=' + encodeURIComponent(next) : '')); for (const d of r?.documents || []) out.push([d.name.slice(d.name.lastIndexOf('/') + 1), plain(d.fields)]); next = r?.nextPageToken || ''; } while (next); return out; },
+    since: async (col, ts) => { const r = await call('post', url + ':runQuery', { structuredQuery: { from: [{ collectionId: pre + col }], where: { fieldFilter: { field: { fieldPath: 'ts' }, op: 'GREATER_THAN', value: { timestampValue: ts } } }, orderBy: [{ field: { fieldPath: 'ts' } }], limit: 500 } }); return (r as any[]).filter((x) => x.document).map((x) => [x.document.name.slice(x.document.name.lastIndexOf('/') + 1), plain(x.document.fields)]); },
     db: {
       me,
       tx: async (f) => {

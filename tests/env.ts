@@ -10,6 +10,8 @@ import type { Account } from '../src/lib/store';
 
 export const USERS: Record<string, Account> = Object.fromEntries(([['admin'], ['sysadmin'], ['head', 'Продажи'], ['head2', 'Склад', 'head'], ['editor'], ['editor2', '', 'editor'], ['it'], ['store'], ['buyer'], ['fin'], ['fin2', '', 'fin'], ['emp'], ['viewer'], ['hr'], ['hr2', '', 'hr']] as [string, string?, string?][])
   .map(([k, dept = '', role = k]) => [k, { email: k + '@test.tj', name: k, role, dept }]));
+/** Set by `firebase emulators:exec`; by hand when the usual port is taken. */
+export const EMU = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8787';
 export let env: RulesTestEnvironment;
 const open = new Map<string, Firestore>();
 export const fs = (u: string): Firestore => { if (!open.has(u)) open.set(u, make(u)); return open.get(u)!; };
@@ -17,7 +19,7 @@ const make = (u: string) => env.authenticatedContext(u, { email: USERS[u]?.email
 
 export async function start(project: string) {
   setLogLevel('silent');
-  env = await initializeTestEnvironment({ projectId: project, firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8787 } });
+  env = await initializeTestEnvironment({ projectId: project, firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: EMU.split(':')[0], port: Number(EMU.split(':')[1]) } });
 }
 export async function reset() {
   await env.clearFirestore();

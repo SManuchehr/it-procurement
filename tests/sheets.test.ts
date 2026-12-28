@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import { as, env, pull, raw, reset, start, USERS } from './env';
+import { as, EMU, env, pull, raw, reset, start, USERS } from './env';
 import { S } from '../src/lib/store';
 import { grades0 } from '../src/lib/grades';
 import * as ops from '../src/lib/ops';
@@ -34,7 +34,7 @@ function google(user: string, cells: Record<string, any[][]>) {
     UrlFetchApp: { fetch: (url: string, o: any) => {
       calls.push(url); const ans = (code: number, text: string) => ({ getResponseCode: () => code, getContentText: () => text });
       if (url.includes('identitytoolkit')) return user ? ans(200, JSON.stringify({ idToken: jwt(user), email: USERS[user].email, displayName: 'Имя ' + user })) : ans(400, '{"error":{"message":"INVALID_IDP_RESPONSE : its audience is not allowed"}}');
-      const out = execFileSync('curl', ['-s', '-w', '\n%{http_code}', '-X', o.method.toUpperCase(), '-H', 'Authorization: ' + o.headers.Authorization, '-H', 'Content-Type: application/json', ...(o.payload ? ['--data-binary', '@-'] : []), url.replace('https://firestore.googleapis.com', 'http://127.0.0.1:8787')], { input: o.payload || '', encoding: 'utf8' }), i = out.lastIndexOf('\n'); return ans(Number(out.slice(i + 1)), out.slice(0, i));
+      const out = execFileSync('curl', ['-s', '-w', '\n%{http_code}', '-X', o.method.toUpperCase(), '-H', 'Authorization: ' + o.headers.Authorization, '-H', 'Content-Type: application/json', ...(o.payload ? ['--data-binary', '@-'] : []), url.replace('https://firestore.googleapis.com', 'http://' + EMU)], { input: o.payload || '', encoding: 'utf8' }), i = out.lastIndexOf('\n'); return ans(Number(out.slice(i + 1)), out.slice(0, i));
     } },
   });
   vm.runInContext(readFileSync('public/hr-sheets.txt', 'utf8').replace('/*CFG*/null', JSON.stringify({ apiKey: 'k', projectId: P, app: 'https://x/' })), ctx);

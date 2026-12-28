@@ -9,4 +9,5 @@ dist/
 public/vendor/
 *.tsbuildinfo
 public/hr-sheets.txt
+public/tg-bot.txt
 *-debug.log

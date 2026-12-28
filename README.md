@@ -13,6 +13,8 @@
 ## Как открыть
 - В интернете: https://smanuchehr.github.io/it-procurement/ — вход через Google или по почте и паролю.
 - На своём компьютере: нужен Node.js 20+. Запустите `start.cmd` (или `npm install`, затем `npm run dev`), откроется http://localhost:5180/
+- В Docker: `docker compose up -d --build`, откроется http://localhost:5180/ (именно `localhost`: вход через Google с `127.0.0.1` не разрешён). База та же, рабочая. Остановить: `docker compose down`
+- В Docker без общей базы, данные только в этом браузере: в PowerShell `$env:ITP_DATA='local'; $env:ITP_PORT='5190'; docker compose -p itp-test up -d --build`, адрес http://localhost:5190/
 - Без входа, с данными только в этом браузере (для проверки): `npm run dev:local`
 
 ## Быстрые пути без закупки

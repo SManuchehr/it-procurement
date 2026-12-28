@@ -14,6 +14,7 @@ import { days, daysTo, fd, today } from '../lib/util';
 import { AssetTag, Confirm, Inv, L, LineTag, Loading, LogList, Menu, NowTag, PurTag, ReqTag, Smp, Star, Tabs, tag, Way } from './bits';
 import { sure } from './Sure';
 import { Combo } from './Combo';
+import { TgPerson } from './Telegram';
 import { ReqDocs } from './ReqDocs';
 import { ReqForm } from './ReqForm';
 import { Hire, HireForm, Kit } from './HireForm';
@@ -198,6 +199,7 @@ export function Request({ id }: { id: string }) {
           </div>
           <div className="grid gap-4">
             {P.length > 0 && <section className={panel}><h3 className="mb-2">Закупки</h3><ul className="m-0 grid list-none gap-2 p-0">{P.map((p) => { const o = p.offers[p.pick >= 0 ? p.pick : p.rec]; return <li key={p.id}><a className="font-medium" href={'#p-' + p.id}>{p.no}</a> <PurTag st={p.status} />{o && <span className={cx(note, 'block')}>{o.sup}, {sum(o.sum, o.cur)}</span>}</li>; })}</ul></section>}
+            {isOpen(r) && <TgPerson r={r} />}
             <section className={panel}><h3 className="mb-2.5">Потребность</h3><KV rows={[['Требуется', r.need.join(', ')], ['Основание', r.kind], ['Обоснование', r.why], ['Требования', r.extra], ['Направление', r.dir], ['Руководитель', r.head], ['Создана', fd(r.created) + (r.author ? ', ' + r.author : '')], ['Подготовка', r.prep?.host && [r.prep.host, r.prep.login].filter(Boolean).join(', ')]]} /></section>
             {r.lines.some((l) => l.st === 'Выдано') && <section className={panel}><h3 className="mb-2">У сотрудника</h3><ul className="m-0 grid list-none gap-1.5 p-0">{reqAssets(r).filter((a) => a.req === r.id).map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><Inv>{a.inv}</Inv><AssetTag a={a} /></li>)}</ul></section>}
           </div>

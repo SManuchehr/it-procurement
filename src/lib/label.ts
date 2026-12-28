@@ -12,10 +12,10 @@ export const LABEL0: LabelOpt = { w: 40, h: 30, dpi: 203, name: false, cat: fals
 export const BRAND = 'NAVTECH';
 export const sizeErr = (o: LabelOpt) => (o.w >= 20 && o.w <= 150 && o.h >= 20 && o.h <= 150 ? '' : 'Размер этикетки: от 20 до 150 мм');
 
-/** QR code of level H. The host and the number go in the compact alphabet (host names ignore case), which makes the modules larger. */
-export function qr(url: string): boolean[][] {
+/** QR code of level H. The host and the number go in the compact alphabet (host names ignore case), which makes the modules larger. asIs: the address letter for letter, for links that open another application. */
+export function qr(url: string, asIs = false): boolean[][] {
   const q = qrcode(0, 'H'), m = /^(https?:\/\/[^/]+\/)(.*?)([A-Z0-9-]*)$/.exec(url), head = m?.[1].toUpperCase() || '';
-  if (m && /^[0-9A-Z $%*+\-./:]+$/.test(head)) { q.addData(head, 'Alphanumeric'); if (m[2]) q.addData(m[2], 'Byte'); if (m[3]) q.addData(m[3], 'Alphanumeric'); } else q.addData(url, 'Byte');
+  if (!asIs && m && /^[0-9A-Z $%*+\-./:]+$/.test(head)) { q.addData(head, 'Alphanumeric'); if (m[2]) q.addData(m[2], 'Byte'); if (m[3]) q.addData(m[3], 'Alphanumeric'); } else q.addData(url, 'Byte');
   q.make(); const n = q.getModuleCount();
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => q.isDark(r, c)));
 }

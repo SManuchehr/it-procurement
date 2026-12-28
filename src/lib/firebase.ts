@@ -12,6 +12,7 @@ import {
 import { attachShared, emit, fill, fillSetting, S, setMode, toast, type Account } from './store';
 import type { Db, Doc } from './db';
 import { adConf, ask, setAdConf, watchSession, type AdLog } from './ad';
+import { mailKey, type Tg, type TgState } from './tg';
 import { can, isBase, roleDef, scopeOf } from './roles';
 
 export interface FbConfig { apiKey: string; authDomain: string; projectId: string; storageBucket?: string; messagingSenderId?: string; appId: string; prefix?: string }
@@ -110,6 +111,8 @@ export function listen(db: Firestore, pre: string, me: Account) {
   // Not waited for: without the new rules the rest of the application works as before.
   if (all) onSnapshot(collection(db, pre + 'checks'), (s) => { fill('checks', s.docs.map((d) => [d.id, d.data()])); emit(); }, () => {});
   onSnapshot(all ? collection(db, pre + 'repairs') : query(collection(db, pre + 'repairs'), where('mail', '==', me.email)), (s) => { fill('repairs', s.docs.map((d) => [d.id, d.data()])); emit(); }, () => {});
+  onSnapshot(doc(db, pre + 'tg/state'), (s) => { S.tg.state = s.data() as TgState | undefined; emit(); }, () => {});
+  onSnapshot(doc(db, pre + 'tg/' + mailKey(me.email)), (s) => { S.tg.mine = (s.data() as Tg | undefined) || null; emit(); }, () => {});
   if (all) { col('requests'); col('assets'); col('staff'); }
   else if (head) { const own = where('dept', '==', me.dept || '-'); col('requests', own); col('assets', own); col('staff', own); }
   else { col('requests', where('empMail', '==', me.email)); col('assets', where('hmail', '==', me.email)); }

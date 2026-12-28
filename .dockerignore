@@ -1,0 +1,17 @@
+# Только то, что нужно для сборки: копии с реальными данными, .env и .git в образ не попадают.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.ts
+!vite.sheets.config.ts
+!index.html
+!scripts
+!src
+!public
+!docker
+public/vendor
+public/hr-sheets.txt
+public/tg-bot.txt
+**/dannye-*.json
+**/.env*

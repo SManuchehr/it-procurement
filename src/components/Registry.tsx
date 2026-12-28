@@ -27,6 +27,8 @@ const fits = (a: Asset, f: F) => ({ reg: a.status !== OFF, free: a.status === FR
 const LABEL: [F, string, ('wait' | 'red')?][] = [['reg', 'На учёте'], ['free', 'Свободно'], ['res', 'Резерв'], ['use', 'У сотрудников'], ['chk', 'Проверить', 'wait'], ['fix', 'В ремонте', 'wait'], ['bad', 'Неисправно', 'red'], ['war', 'Гарантия до 90 дней', 'wait'], ['off', 'Списано']];
 const FILTER: [By, string, string][] = [['type', 'Тип', ''], ['vendor', 'Производитель', 'Не указан'], ['dept', 'Подразделение', 'Без подразделения'], ['holder', 'Пользователь', 'Без пользователя']];
 const ORDER: [SortKey, string][] = [['inv', 'Инв. номер'], ['type', 'Тип'], ['vendor', 'Производитель'], ['model', 'Модель'], ['sn', 'Серийный номер'], ['cond', 'Состояние'], ['holder', 'Пользователь'], ['dept', 'Подразделение'], ['status', 'Статус'], ['acc', 'Принято на учёт'], ['war', 'Гарантия до'], ['cost', 'Стоимость']];
+/** Units ticked for printing labels. They stay ticked while filters and the search change. */
+let ticked: ReadonlySet<string> = new Set();
 let saved: { q: string; f: F; p: Picks; s: Sort } = { q: '', f: 'reg', p: NOPICKS, s: { k: 'inv', down: true } };
 
 /** What is on screen goes to the file: filters, search and order apply. */
@@ -81,11 +83,15 @@ function AddForm({ onClose }: { onClose: () => void }) {
 }
 
 export function Registry() {
-  const [v, setV] = useState(saved);
+  const [v, setV] = useState(saved), [tick, setTick] = useState(ticked), last = useRef('');
   const upd = (x: typeof v) => { saved = x; setV(x); }, [add, setAdd] = useState(false), [sheet, setSheet] = useState(false), [more, setMore] = useState(false), ed = can('stock');
   const A = Object.values(S.assets), found = A.filter((a) => match(v.q, a.inv, a.name, a.type, a.vendor, a.model, a.params, a.sn, a.holder, a.dept, a.loc, a.status));
   // Every counter shows what a click on it would leave.
   const left = found.filter((a) => picked(a, v.p)), rows = sorted(left.filter((a) => fits(a, v.f)), v.s), inTab = found.filter((a) => fits(a, v.f)), some = Object.values(v.p).filter(Boolean).length;
+  const chosen = sorted(A.filter((a) => tick.has(a.id)), v.s), seen = rows.filter((a) => tick.has(a.id)).length, every = rows.length > 0 && seen === rows.length;
+  const mark = (ids: string[], on: boolean) => { const x = new Set(tick); for (const i of ids) if (on) x.add(i); else x.delete(i); ticked = x; setTick(x); };
+  // With Shift everything between the previous tick and this one follows it.
+  const tickRow = (id: string, on: boolean, shift: boolean) => { const a = rows.findIndex((r) => r.id === last.current), b = rows.findIndex((r) => r.id === id); mark(shift && a >= 0 ? rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((r) => r.id) : [id], on); last.current = id; };
   const Th = ({ k, t, c }: { k: SortKey; t: string; c?: string }) => { const on = v.s.k === k, Ico = v.s.down ? ArrowDown : ArrowUp; return <th className={c} aria-sort={on ? (v.s.down ? 'descending' : 'ascending') : 'none'}><button type="button" title={'Сортировать: ' + t} className={cx('min-h-0! justify-start gap-0.5 rounded-sm border-0 bg-transparent p-0 text-left text-xs leading-tight whitespace-normal font-medium hover:bg-transparent hover:text-ink hover:underline', on ? 'text-ink' : 'text-mute')} onClick={() => upd({ ...v, s: { k, down: on && !v.s.down } })}>{t}{on && <Ico size={12} className="-mr-1.5 shrink-0" />}</button></th>; };
   return (
     <>
@@ -93,7 +99,7 @@ export function Registry() {
         <h1>Реестр активов</h1>
         {S.ready && <div className={actions}>
           {A.length > 0 && <><Find value={v.q} onChange={(q) => upd({ ...v, q })} hint="Номер, модель, S/N, сотрудник" label="Поиск по реестру" />
-          <button type="button" title="Этикетки с QR для показанных строк" disabled={!rows.length} onClick={() => openLabels(rows.map((a) => a.inv))}><QrCode size={16} />Этикетки</button>
+          <button type="button" title={chosen.length ? 'Этикетки с QR для отмеченных строк' : 'Этикетки с QR для показанных строк. Чтобы напечатать не все, отметьте нужные'} disabled={!chosen.length && !rows.length} onClick={() => openLabels((chosen.length ? chosen : rows).map((a) => a.inv))}><QrCode size={16} />Этикетки{chosen.length > 0 && ': ' + chosen.length}</button>
           {can('export') && <button type="button" title="Выгрузить показанные строки" disabled={!rows.length} onClick={() => exportCsv(rows)}><Download size={16} />Excel (CSV)</button>}</>}
           {ed && <button type="button" title="Заполнить реестр из файла Excel" onClick={() => setSheet(true)}><FileSpreadsheet size={16} />Загрузить из Excel</button>}
           {ed && <button type="button" className={btn.hot} onClick={() => setAdd(true)}><Plus size={18} />Добавить оборудование</button>}
@@ -115,12 +121,13 @@ export function Registry() {
           </div>
           <div className={tblBox}>
             <table className={cx(tbl, stack, 'sm:[&_td]:px-1.5 sm:[&_td:first-child]:pl-3 sm:[&_th]:px-1.5 sm:[&_th:first-child]:pl-3')}>
-              <thead><tr>{Th({ k: 'inv', t: 'Инв. номер' })}{Th({ k: 'type', t: 'Тип' })}{Th({ k: 'vendor', t: 'Производитель', c: 'sm:max-lg:hidden' })}{Th({ k: 'model', t: 'Модель' })}<th className="sm:max-lg:hidden">Параметры</th>{Th({ k: 'sn', t: 'Серийный номер' })}{Th({ k: 'cond', t: 'Состояние', c: 'sm:max-lg:hidden' })}{Th({ k: 'holder', t: 'Пользователь' })}{Th({ k: 'status', t: 'Статус и гарантия' })}</tr></thead>
+              <thead><tr><th className="w-9 p-0!"><label className="flex cursor-pointer items-center justify-center p-2.5"><input type="checkbox" className="m-0 size-4 flex-none" aria-label="Отметить все показанные" title="Отметить все показанные" checked={every} disabled={!rows.length} ref={(el) => { if (el) el.indeterminate = seen > 0 && !every; }} onChange={() => mark(rows.map((a) => a.id), !every)} /></label></th>{Th({ k: 'inv', t: 'Инв. номер' })}{Th({ k: 'type', t: 'Тип' })}{Th({ k: 'vendor', t: 'Производитель', c: 'sm:max-lg:hidden' })}{Th({ k: 'model', t: 'Модель' })}<th className="sm:max-lg:hidden">Параметры</th>{Th({ k: 'sn', t: 'Серийный номер' })}{Th({ k: 'cond', t: 'Состояние', c: 'sm:max-lg:hidden' })}{Th({ k: 'holder', t: 'Пользователь' })}{Th({ k: 'status', t: 'Статус и гарантия' })}</tr></thead>
               <tbody>
                 {rows.map((a) => {
                   const w = daysTo(a.war), soon = warSoon(a), kept = keptFor(a), away = a.status === FIX ? -(daysTo(a.since) ?? 0) : 0;
                   return (
-                    <tr key={a.id} className={rowLink} onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button')) openMove(a.id); }}>
+                    <tr key={a.id} className={cx(rowLink, tick.has(a.id) && 'bg-sel hover:bg-sel')} onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,label')) openMove(a.id); }}>
+                      <td className="sm:p-0!" data-l="Для печати"><label className="flex cursor-pointer items-center justify-center p-2.5 select-none max-sm:-my-2 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-end max-sm:p-0"><input type="checkbox" className="m-0 size-4 flex-none max-sm:size-5" aria-label={'Отметить ' + a.inv + ' для печати этикетки'} checked={tick.has(a.id)} onChange={(e) => tickRow(a.id, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} /></label></td>
                       <td className="whitespace-nowrap" data-l="Инв. номер"><span><button type="button" className="min-h-0! rounded-[5px] border-0 bg-transparent p-0" aria-label={'Открыть карточку ' + a.inv} onClick={() => openMove(a.id)}><Inv>{a.inv}</Inv></button>
                         {a.reqNo && <span className={cx(note, 'mt-1 block whitespace-nowrap')}>заявка {a.req && S.reqs[a.req] ? <a href={'#z-' + a.req}>{a.reqNo}</a> : a.reqNo}<Smp on={a.sample} /></span>}</span></td>
                       <td className="font-medium" data-l="Тип">{a.type || a.name}</td>
@@ -134,10 +141,16 @@ export function Registry() {
                     </tr>
                   );
                 })}
-                {!rows.length && <tr><td colSpan={9} className="text-mute">{v.q ? 'По запросу «' + v.q + '» ничего не найдено' + (some ? ' с этими фильтрами.' : '.') : some ? 'С этими фильтрами ничего нет.' : 'Такого оборудования нет.'}</td></tr>}
+                {!rows.length && <tr><td colSpan={10} className="text-mute">{v.q ? 'По запросу «' + v.q + '» ничего не найдено' + (some ? ' с этими фильтрами.' : '.') : some ? 'С этими фильтрами ничего нет.' : 'Такого оборудования нет.'}</td></tr>}
               </tbody>
             </table>
           </div>
+          {chosen.length > 0 && <div className="sticky bottom-0 z-2 flex flex-wrap items-center gap-2 border-t border-t-rule bg-bg py-3" role="region" aria-label="Отмеченные для печати">
+            <span className="mr-2" role="status">Отмечено: <b className="tabular-nums">{chosen.length}</b>{chosen.length > seen && <span className={note}>, из них не показано: {chosen.length - seen}</span>}</span>
+            <button type="button" className={btn.hot} onClick={() => openLabels(chosen.map((a) => a.inv))}><QrCode size={16} />Напечатать этикетки</button>
+            {!every && rows.length > 0 && <button type="button" onClick={() => mark(rows.map((a) => a.id), true)}>Отметить все показанные: {rows.length}</button>}
+            <button type="button" className={btn.quiet} onClick={() => mark([...tick], false)}><X size={16} />Снять отметки</button>
+          </div>}
         </>
       )}
     </>
