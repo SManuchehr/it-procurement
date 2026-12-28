@@ -144,6 +144,13 @@ test('валюта, категории и отмена: резерв в валю
   expect(S.purs[p.id]).toMatchObject({ rate: 10.65, rateOn: D, cur: 'USD', sum: 999.99, sumB: 1064989 }); expect(S.buds[b.id].cats['Ноутбуки'].reserved).toBe(1064989);
   await as('buyer', (t) => buy.cancel(t, p.id, 'Не нужна')); expect(S.buds[b.id].reserved).toBe(0); expect(S.buds[b.id].cats['Ноутбуки'].reserved).toBe(0); expect(R(r.id).lines[0].st).toBe('Проверка');
 });
+test('заявка удаляется, если её закупка отменена, даже когда копия вернула прежнюю связь; с живой закупкой нет', async () => {
+  const r = await accepted(['Ноутбук']), p = await as('buyer', (t) => buy.createPurchase(t, r.id, [R(r.id).lines[0].id])), old = JSON.parse(JSON.stringify(R(r.id)));
+  await expect(as('admin', (t) => ops.delReq(t, r.id))).rejects.toThrow('история должна сохраниться');
+  await as('buyer', (t) => buy.cancel(t, p.id, 'Не нужна'));
+  await as('admin', async (t) => { await t.get('requests', r.id); t.put('requests', r.id, old); }); expect(R(r.id).lines[0].pur).toBe(p.id);
+  await as('admin', (t) => ops.delReq(t, r.id)); expect(R(r.id)).toBeUndefined(); expect(S.purs[p.id].status).toBe('cancelled');
+});
 
 const offerOf = (x: Partial<ops.HireForm> = {}): ops.HireForm => ({ emp: 'Назаров Фаррух', pos: 'Аналитик', dept: 'Продажи', dir: '', head: 'Алиев Б.', empMail: 'Nazarov@test.tj', due: '2027-02-01', grade: 'G2', gradeWhy: '', note: 'монитор 24 не подходит, заменить на 32. Работает удалённо', ...x });
 const hire = (u: string, f = offerOf(), id?: string) => as(u, (t) => ops.hireReq(t, f, planFor(f.grade, f.note), undefined, id));

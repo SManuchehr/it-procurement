@@ -319,9 +319,11 @@ export async function delAsset(t: T, id: string) {
   const a = await getAsset(t, id); need(a.status === FREE && !a.res, 'Удалить можно только свободную единицу. Используйте списание');
   need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); const used = await t.get('inv', a.inv); t.del('assets', id); for (const p of a.pics || []) if (lone(p.id, id)) dropPhoto(t, p.id); if (!used) t.put('inv', a.inv, { asset: id, inv: a.inv }); t.note('Удаление', a.inv + ' ' + aName(a));
 }
+/** What keeps a request from being deleted. A cancelled purchase does not: after loading a copy its lines may still point at one. */
+export const holdsReq = (l: Line) => (l.asset ? l.st !== 'Возвращено' : false) || (!!l.pur && S.purs[l.pur]?.status !== 'cancelled');
 export async function delReq(t: T, id: string) {
   const r = await getReq(t, id);
-  need(!r.lines.some((l) => l.asset && l.st !== 'Возвращено') && !r.lines.some((l) => l.pur), 'У заявки есть оборудование или закупка: удалять её нельзя, история должна сохраниться');
+  need(!r.lines.some(holdsReq), 'У заявки есть оборудование или закупка: удалять её нельзя, история должна сохраниться');
   t.del('requests', id); t.note('Удаление', 'Заявка ' + rno(r) + ', ' + r.emp);
 }
 
