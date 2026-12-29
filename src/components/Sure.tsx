@@ -10,6 +10,8 @@ export interface Question {
   ok: string; bad?: boolean;
   /** Label of a text that has to be written before the action. */
   why?: string;
+  /** Only tells something: one button that closes the window. */
+  info?: boolean;
 }
 interface Open extends Question { run: (why: string) => Promise<unknown>; done: (r: any) => void; n: number }
 let now: Open | null = null, count = 0;
@@ -57,7 +59,7 @@ function Window({ q }: { q: Open }) {
         </div>
         {q.why && <label className="mt-3 block"><span className={lbl}>{q.why}<span className="text-bad" aria-hidden="true"> *</span></span><textarea rows={3} required value={why} onChange={(e) => setWhy(e.target.value)} /></label>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button type="button" disabled={busy} onClick={() => shut()}>Отмена</button>
+          {!q.info && <button type="button" disabled={busy} onClick={() => shut()}>Отмена</button>}
           <button type="submit" className={q.bad ? 'border-bad bg-bad text-card hover:border-bad hover:bg-bad hover:opacity-90' : btn.hot} disabled={busy || (!!q.why && !why.trim())}>{busy ? 'Выполняется…' : q.ok}</button>
         </div>
       </form>

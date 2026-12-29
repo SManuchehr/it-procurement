@@ -1,6 +1,6 @@
 // Annual budgets: plan, spent, reserve and free money, with every operation behind them.
 import { useState } from 'react';
-import { Pencil, Plus, RefreshCw, X } from 'lucide-react';
+import { ArrowLeftRight, Pencil, Plus, RefreshCw, X } from 'lucide-react';
 import { act, S } from '../lib/store';
 import { changeBudget, createBudget } from '../lib/buy';
 import { forecast, spentBy } from '../lib/logic';
@@ -9,13 +9,15 @@ import { cents, CURS, fromC, left, sum, sumC } from '../lib/money';
 import { fd, money, today } from '../lib/util';
 import { LKIND, type Budget as Bud, type Ledger } from '../lib/model';
 import { Bar, Drawer, L, Loading, StarNote, tag, typed } from './bits';
+import { Del } from './Del';
+import { BudTabs, Correct } from './BudgetOps';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { acts, btn, cx, empty, formGrid, head, note, panel, stack, tbl, tblBox } from '../ui';
 
 const pc = (n: number, t: number) => (t ? Math.round((n / t) * 100) : 0);
 /** New budget; revision of the sum and limits; details without money. */
-type Mode = 'new' | 'rev' | 'card';
+type Mode = 'new' | 'rev' | 'card' | 'fix';
 function Form({ b, mode, onClose, onRev }: { b?: Bud; mode: Mode; onClose: () => void; onRev: (b: Bud) => void }) {
   const card = mode !== 'rev', money_ = mode !== 'card', fresh = !!b && !b.approved;
   const [f, setF] = useState(() => ({ name: b?.name || 'IT-оборудование', year: String(b?.year || new Date().getFullYear()), cur: b?.cur || S.org.cur, item: b?.item || '', dept: b?.dept || 'IT-отдел', approved: b?.approved || (mode === 'card' ? '' : today()), status: mode === 'rev' && fresh ? 'Утверждён' : b?.status || ('Утверждён' as Bud['status']), total: b ? String(fromC(b.total)) : '', why: '' }));
@@ -63,7 +65,7 @@ const when = (at: string) => new Date(at).toLocaleString('ru-RU', { dateStyle: '
 /** Every revision of the plan: what it was, what it became, why and by whom. Nobody can change these lines. */
 function Revisions({ O, b }: { O: Ledger[]; b: Bud }) {
   // The oldest line first gives the running plan; lines written before revisions kept "was" are counted the same way.
-  let plan = 0; const R = O.slice().reverse().map((o) => { const was = o.was ?? plan; plan = was + o.dTotal; return { o, was, now: plan }; }).filter(({ o }) => ['open', 'fund', 'move', 'edit'].includes(o.kind)).reverse(), n = 'text-right whitespace-nowrap tabular-nums';
+  let plan = 0; const R = O.slice().reverse().map((o) => { const was = o.was ?? plan; plan = was + o.dTotal; return { o, was, now: plan }; }).filter(({ o }) => ['open', 'fund', 'move', 'edit', 'transfer'].includes(o.kind) || (o.kind === 'storno' && !o.dSpent)).reverse(), n = 'text-right whitespace-nowrap tabular-nums';
   if (!R.length) return <p className="mt-2 text-mute">Сумму ещё не задавали.</p>;
   return <div className="mt-2 overflow-x-auto"><table className={cx(tbl, stack)}><thead><tr><th>Когда</th><th>Что сделано</th><th className="text-right!">Было</th><th className="text-right!">Стало</th><th>Кто</th></tr></thead><tbody>{R.map(({ o, was, now }) => <tr key={o.id}><td className="whitespace-nowrap tabular-nums" data-l="Когда">{when(o.at)}</td><td className="min-w-32" data-l="Что сделано"><span>{LKIND[o.kind]}<span className={cx(note, 'block wrap-break-word')}>{o.txt}</span>{o.diff && <span className={cx(note, 'block wrap-break-word')}>{o.diff}</span>}</span></td><td className={n} data-l="Было">{o.kind === 'open' ? '—' : sumC(was)}</td><td className={n} data-l="Стало"><span><span className="font-medium">{sumC(now, b.cur)}</span>{o.dTotal !== 0 && o.kind !== 'open' && <span className={cx('block text-xs', o.dTotal < 0 ? 'text-bad' : 'text-ok')}>{o.dTotal > 0 ? '+' : '−'}{sumC(Math.abs(o.dTotal))}</span>}</span></td><td data-l="Кто" title={o.by}>{o.name || o.by}</td></tr>)}</tbody></table></div>;
 }
@@ -75,26 +77,27 @@ export function Budget() {
   return (
     <>
       <div className={head}><h1>Бюджет</h1>{man && S.ready && <button type="button" className={btn.hot} onClick={() => setSide({ mode: 'new' })}><Plus size={18} />Новый бюджет</button>}</div>
+      <BudTabs value="budget" />
       <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Год">{years.map((n) => <button key={n} type="button" aria-pressed={n === y} className={cx('min-h-8.5 rounded-full px-3 text-xs tabular-nums', n === y ? 'border-acc bg-sel text-accink hover:bg-sel' : 'border-rule bg-card')} onClick={() => setY(n)}>{n}</button>)}</div>
       {!S.ready ? <Loading /> : !L_.length ? <div className={tblBox}><p className={empty}>На {y} год бюджета нет. {man ? 'Создайте его. До этого закупки можно утверждать, их сумма уйдёт в минус.' : 'Его создаёт финансовый отдел. До этого утверждённые закупки уходят в минус.'}</p></div> : (
         <div className="grid gap-4">{L_.map((b) => {
           const O = ops.filter((o) => o.budget === b.id).sort((p, q) => (p.at < q.at ? 1 : -1)), D = spentBy(y, (p) => (p.budget === b.id ? p.dept : ''), b.cur).filter(([k]) => k !== 'Не указано');
           return (
             <section key={b.id} className={panel}>
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2>{b.name} {b.status !== 'Утверждён' && <span className={cx(tag.wait, 'align-middle')}>{b.approved ? b.status : 'Сумма не утверждена'}</span>}</h2><p className={cx(note, 'mt-1')}>{[b.item, b.dept, b.approved && 'утверждён ' + fd(b.approved)].filter(Boolean).join(' · ')}</p></div>{man && <div className="flex flex-wrap gap-2"><button type="button" className={btn.hot} onClick={() => setSide({ b, mode: 'rev' })}><RefreshCw size={16} />{b.approved ? 'Пересмотреть бюджет' : 'Задать сумму'}</button><button type="button" onClick={() => setSide({ b, mode: 'card' })}><Pencil size={16} />Данные</button></div>}</div>
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2>{b.name} {b.status !== 'Утверждён' && <span className={cx(tag.wait, 'align-middle')}>{b.approved ? b.status : 'Сумма не утверждена'}</span>}</h2><p className={cx(note, 'mt-1')}>{[b.item, b.dept, b.approved && 'утверждён ' + fd(b.approved)].filter(Boolean).join(' · ')}</p></div>{man && <div className="flex flex-wrap gap-2">{b.approved && b.status !== 'Закрыт' && <button type="button" className={btn.hot} onClick={() => setSide({ b, mode: 'fix' })}><ArrowLeftRight size={16} />Корректировка</button>}<button type="button" className={b.approved ? undefined : btn.hot} onClick={() => setSide({ b, mode: 'rev' })}><RefreshCw size={16} />{b.approved ? 'Пересмотреть' : 'Задать сумму'}</button><button type="button" onClick={() => setSide({ b, mode: 'card' })}><Pencil size={16} />Данные</button><Del icon col="budgets" id={b.id} o={b} name={b.name + ', ' + b.year} /></div>}</div>
               <BudLine b={b} />
               {left(b) <= 0 && b.total + b.spent + b.reserved > 0 && <p className="mt-3 rounded-lg bg-badbg px-4 py-2.5">{left(b) < 0 ? <>Расход больше плана на <b className="tabular-nums">{sumC(-left(b), b.cur)}</b>.</> : 'Свободных денег нет.'} Новые закупки утвердить можно, они {left(b) < 0 ? 'увеличат минус' : 'уйдут в минус'}. Чтобы закрыть его, пересмотрите бюджет.</p>}
               {Object.keys(b.cats).length > 0 && <div className="mt-4 overflow-x-auto"><table className={cx(tbl, stack)}><thead><tr><th>Категория</th><th className="text-right!">Лимит</th><th className="text-right!">Потрачено</th><th className="text-right!">В резерве</th><th className="text-right!">Свободно</th></tr></thead><tbody>{Object.entries(b.cats).map(([k, c]) => { const n = 'text-right tabular-nums'; return <tr key={k}><td data-l="Категория">{k}</td><td className={n} data-l="Лимит">{sumC(c.lim)}</td><td className={n} data-l="Потрачено">{sumC(c.spent)}</td><td className={n} data-l="В резерве">{sumC(c.reserved)}</td><td className={cx(n, c.lim < c.spent + c.reserved && 'font-medium text-bad')} data-l="Свободно">{sumC(c.lim - c.spent - c.reserved)}</td></tr>; })}</tbody></table></div>}
               {D.length > 0 && <p className="mt-4"><span className="text-mute">Потрачено по подразделениям: </span>{D.map(([k, n]) => k + ' ' + money(n)).join(', ')}</p>}
               <h3 className="mt-5">История бюджета</h3><Revisions O={O} b={b} />
-              <button type="button" className={cx(btn.quiet, 'mt-3 -ml-2 px-2')} aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? '' : b.id)}>{open === b.id ? 'Скрыть операции' : 'Все операции с закупками: ' + O.length}</button>
+              <button type="button" className={cx(btn.quiet, 'mt-3 -ml-2 px-2')} aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? '' : b.id)}>{open === b.id ? 'Скрыть операции' : 'Все операции: ' + O.length}</button>
               {open === b.id && <div className="mt-2 overflow-x-auto"><table className={cx(tbl, stack)}><thead><tr><th>Когда</th><th>Операция</th><th className="text-right!">План</th><th className="text-right!">Резерв</th><th className="text-right!">Факт</th><th>Кто</th></tr></thead><tbody>{O.map((o) => { const n = 'text-right whitespace-nowrap tabular-nums', q = (v: number) => (v ? (v > 0 ? '+' : '−') + sumC(Math.abs(v)) : ''); return <tr key={o.id}><td className="whitespace-nowrap tabular-nums" data-l="Когда">{when(o.at)}</td><td data-l="Операция"><span>{LKIND[o.kind]}{o.cat && ', ' + o.cat}<span className={cx(note, 'block')}>{o.pur && S.purs[o.pur] ? <a href={'#p-' + o.pur}>{o.txt}</a> : o.txt}</span></span></td><td className={n} data-l="План">{q(o.dTotal)}</td><td className={n} data-l="Резерв">{q(o.dRes)}</td><td className={n} data-l="Факт">{q(o.dSpent)}</td><td data-l="Кто">{o.name}</td></tr>; })}</tbody></table></div>}
             </section>
           );
         })}</div>
       )}
       {S.ready && fc.n > 0 && <p className="mt-4 max-w-[80ch] text-mute">Прогноз: по открытым заявкам предстоит купить позиций: {fc.n}{Object.keys(fc.by).length > 0 && ', примерно ' + Object.entries(fc.by).map(([c, n]) => sum(n, c)).join(' + ')}{fc.blank > 0 && '. Без ориентировочной цены: ' + fc.blank + ', цены задаются в грейдах'}.</p>}
-      {side && <Drawer title={side.b ? (side.mode === 'rev' ? 'Пересмотр: ' : '') + side.b.name + ', ' + side.b.year : 'Новый бюджет'} onClose={() => setSide(null)}><Form key={side.mode + (side.b?.id || '')} b={side.b} mode={side.mode} onRev={(b) => setSide({ b, mode: 'rev' })} onClose={() => { typed.on = false; setSide(null); }} /></Drawer>}
+      {side && <Drawer title={side.b ? (side.mode === 'rev' ? 'Пересмотр: ' : side.mode === 'fix' ? 'Корректировка: ' : '') + side.b.name + ', ' + side.b.year : 'Новый бюджет'} onClose={() => setSide(null)}>{side.mode === 'fix' && side.b ? <Correct key={side.b.id} b={S.buds[side.b.id] || side.b} onClose={() => { typed.on = false; setSide(null); }} /> : <Form key={side.mode + (side.b?.id || '')} b={side.b} mode={side.mode} onRev={(b) => setSide({ b, mode: 'rev' })} onClose={() => { typed.on = false; setSide(null); }} />}</Drawer>}
     </>
   );
 }

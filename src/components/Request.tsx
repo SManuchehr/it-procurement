@@ -1,8 +1,8 @@
 // One request from the need to the hand-over: the next step on top, then positions with their own status, purchases, workplace, documents and history.
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Link, PackageCheck, Pencil, Plus, RotateCcw, ShoppingCart, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Check, Link, PackageCheck, Pencil, Plus, RotateCcw, ShoppingCart, Sparkles, Undo2, X } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
-import { acceptReq, confirmExc, decideReq, delReq, fresh, holdsReq, issue, linesFor, newLine, reserve, savePrep, signed, unreserve } from '../lib/ops';
+import { acceptReq, confirmExc, decideReq, fresh, issue, linesFor, newLine, reserve, savePrep, signed, unreserve } from '../lib/ops';
 import { createPurchase } from '../lib/buy';
 import { autoPick, candidates, isLate, isOpen, PHASE, phase, reqAssets, reqPurs, rno, WAY } from '../lib/logic';
 import { can, scope } from '../lib/roles';
@@ -12,6 +12,7 @@ import { sum } from '../lib/money';
 import { aName, CHECKLIST, OUT, type Asset, type Line, type Req, type StageData } from '../lib/model';
 import { days, daysTo, fd, today } from '../lib/util';
 import { AssetTag, Confirm, Inv, L, LineTag, Loading, LogList, Menu, NowTag, PurTag, ReqTag, Smp, Star, Tabs, tag, Way } from './bits';
+import { Del } from './Del';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { TgPerson } from './Telegram';
@@ -181,7 +182,7 @@ export function Request({ id }: { id: string }) {
           {proc && r.status === 'В работе' && !busy && <><button type="button" onClick={() => sendBack(r)}><Undo2 size={16} />Вернуть на доработку</button><button type="button" onClick={() => reject(r)}><X size={16} />Отклонить</button></>}
           {own && fresh(r) && <Confirm ask={'Отозвать заявку ' + rno(r) + '?'} text="NavTech прекратит работу по ней." ok="Отозвать заявку" onConfirm={() => act((t) => decideReq(t, id, 'Отозвана'), 'Заявка отозвана')}><X size={16} />Отозвать заявку</Confirm>}
           {proc && dead && <button type="button" onClick={() => sure({ title: 'Вернуть заявку в работу?', text: 'Она снова попадёт на проверку.', rows: who(r), ok: 'Вернуть в работу' }, () => act((t) => decideReq(t, id, 'На проверке'), 'Заявка снова на проверке'))}><RotateCcw size={16} />Вернуть в работу</button>}
-          {can('req.delete') && !r.lines.some(holdsReq) && <Confirm className="text-bad" ask={'Удалить заявку ' + rno(r) + '?'} text="Заявка и её история удалятся без возможности вернуть." ok="Удалить заявку" onConfirm={async () => { if ((await act((t) => delReq(t, id), 'Заявка удалена')) !== undefined) go('doska'); }}><Trash2 size={16} />Удалить заявку</Confirm>}
+          <Del col="requests" id={id} o={r} name={'№ ' + rno(r) + ', ' + r.emp} className="text-bad" onDone={() => go('doska')}>Удалить заявку</Del>
         </Menu>
       </div>
       {!dead && <Way label="Путь заявки" list={WAY.map((w) => w.t)} at={at} end={ph === 'use' || ph === 'end'} />}

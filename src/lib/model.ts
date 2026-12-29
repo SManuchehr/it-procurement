@@ -1,6 +1,7 @@
 // Data types, statuses, reference values and the document forms.
 
 import type { NumCfg } from './invno';
+import type { Change, Kind } from './audit';
 
 export interface Org {
   name: string; city: string; dir: string; it: string; proc: string; acc: string; hr: string; fin: string;
@@ -79,11 +80,19 @@ export interface Budget {
   /** Hundredths of the currency. */
   total: number; reserved: number; spent: number; cats: Record<string, { lim: number; reserved: number; spent: number }>; last?: string; by?: string; at?: string;
 }
-export interface Ledger { id: string; budget: string; kind: 'open' | 'fund' | 'move' | 'edit' | 'reserve' | 'spend' | 'release'; dTotal: number; dRes: number; dSpent: number; pur?: string; cat?: string; txt: string; /** Plan before a revision. */ was?: number; /** What else changed: limits, dates, names. */ diff?: string; name?: string; by?: string; at: string }
-export const LKIND: Record<Ledger['kind'], string> = { open: 'Бюджет создан', fund: 'Пересмотр суммы', move: 'Перераспределение', edit: 'Правка карточки', reserve: 'Резерв под закупку', spend: 'Фактический расход', release: 'Резерв снят' };
+export interface Ledger { id: string; /** БО-год-номер; operations before version 4.12 have none. */ no?: string; budget: string; kind: 'open' | 'fund' | 'move' | 'edit' | 'reserve' | 'spend' | 'release' | 'transfer' | 'fix' | 'storno'; dTotal: number; dRes: number; dSpent: number; pur?: string; cat?: string; txt: string;
+  /** Plan, reserve and spent money before the operation. */ was?: number; wasRes?: number; wasSpent?: number; /** What was added to the limit of each category. */ dLim?: Record<string, number>;
+  /** Kept as they were at that moment: the budget may be renamed later. */ bname?: string; dept?: string; cur?: string;
+  /** Request and purchase; the order or decision that allows the correction; anything else. */ reqNo?: string; purNo?: string; basis?: string; com?: string;
+  /** Second half of a transfer; the operation this one takes back. */ pair?: string; of?: string; /** What else changed: limits, dates, names. */ diff?: string; name?: string; by?: string; at: string }
+export const LKIND: Record<Ledger['kind'], string> = { open: 'Бюджет создан', fund: 'Пересмотр суммы', move: 'Перераспределение', edit: 'Правка карточки', reserve: 'Резерв под закупку', spend: 'Фактический расход', release: 'Резерв снят', transfer: 'Перенос между бюджетами', fix: 'Корректировка расхода', storno: 'Сторно' };
 export interface Supplier { id: string; name: string; contact?: string; phone?: string; mail?: string; inn?: string; cats: string[]; pay?: string; days?: number; war?: number; note?: string; off?: boolean; by?: string; at?: string }
-export interface Rate { id: string; from: string; to: string; rate: number; date: string; src?: string; by?: string; at?: string }
-export interface Journal { id: string; act: string; txt: string; ref?: string; assets?: string[]; by: string; name: string; at: string }
+export interface Rate { id: string; from: string; to: string; rate: number; date: string; src?: string; by?: string; at?: string; made?: { by?: string; at?: string } }
+export interface Journal { id: string; act: string; txt: string; ref?: string; assets?: string[]; by: string; name: string; at: string;
+  /** Since version 4.12: role of the person, sections, kind of the operation, reason, values before and after, result. ts: time of the server. */
+  role?: string; mods?: string[]; kind?: Kind; why?: string; ch?: Change[]; res?: 'ok' | 'err'; err?: string; ts?: any }
+/** A deleted record. doc is the record exactly as it was; once deleted for good only the note about it stays. */
+export interface Trashed { id: string; col: string; key: string; what: string; name: string; why: string; at: string; by: string; who: string; op: string; doc?: any; price?: any; links?: string[]; keep?: string; purged?: string; purgedBy?: string; purgeWhy?: string }
 
 export interface Move {
   d: string; a: string; txt?: string; why?: string; note?: string; state?: string; com?: string;

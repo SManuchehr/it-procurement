@@ -3,17 +3,18 @@ import { useState } from 'react';
 import { ClipboardPaste, PackageCheck, Plus, Undo2, UserMinus } from 'lucide-react';
 import { act, S, toast } from '../lib/store';
 import { savePerson } from '../lib/ops';
-import { accessOf, closeAccess, delPerson, finishLeave, startLeave, stopLeave, unsettled } from '../lib/leave';
+import { accessOf, closeAccess, finishLeave, startLeave, stopLeave, unsettled } from '../lib/leave';
 import { freeAssets, holds, isOpen, rno, staffReqs } from '../lib/logic';
 import { personGrade } from '../lib/grades';
 import { can, scope } from '../lib/roles';
 import { fd, match, nk, pad, today, uid } from '../lib/util';
 import { aName, OUT, USE, type Person } from '../lib/model';
-import { AssetTag, Chips, Confirm, Drawer, Find, Inv, Loading, NowTag, Star, Tabs, tag, typed } from './bits';
+import { AssetTag, Chips, Drawer, Find, Inv, Loading, NowTag, Star, Tabs, tag, typed } from './bits';
 import { newRequest } from './ReqForm';
 import { Combo } from './Combo';
 import { Handover } from './Handover';
 import { openMove } from './MoveDialog';
+import { Del } from './Del';
 import { sure } from './Sure';
 import { actions, acts, btn, cx, empty, formGrid, head, lbl, note, panel as card, rowLink, stack, tbl, tblBox } from '../ui';
 
@@ -51,7 +52,7 @@ const inF = (p: Person, f: F) => (f === 'all' ? !p.gone : f === 'leave' ? !!p.le
 function PersonForm({ p, onClose }: { p?: Person; onClose: () => void }) {
   const [form, setForm] = useState({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (p as any)?.[k] || ''])) });
   const F = (k: keyof typeof EMPTY) => ({ value: form[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value }) });
-  const has = holds(p?.name).length, ed = can('staff'), [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
     const o = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, String(v).trim()])) as Partial<Person>;
     if (!o.name && !o.pos) { toast('Укажите ФИО или должность'); return; }
@@ -76,7 +77,7 @@ function PersonForm({ p, onClose }: { p?: Person; onClose: () => void }) {
       <div className={acts}>
         <button type="submit" className={btn.hot} disabled={busy}>{p ? 'Сохранить' : 'Добавить'}</button>
         <button type="button" onClick={onClose}>Отмена</button>
-        {p && ed && !has && <Confirm className={cx(btn.warn, 'ml-auto')} ask={'Удалить из списка: ' + (p.name || p.pos) + '?'} text="Для записей, внесённых по ошибке. Если человек уходит, нажмите «Увольняется» в его карточке." ok="Удалить из списка" onConfirm={async () => { if ((await act((t) => delPerson(t, p.id), 'Удалено из списка')) !== undefined) onClose(); }}>Удалить из списка</Confirm>}
+        {p && <Del col="staff" id={p.id} o={p} name={p.name || p.pos || p.id} text="Для записей, внесённых по ошибке. Если человек уходит, нажмите «Увольняется» в его карточке. Удалённое можно вернуть из корзины." className={cx(btn.warn, 'ml-auto')} onDone={onClose} />}
       </div>
     </form>
   );

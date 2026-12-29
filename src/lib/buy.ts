@@ -118,18 +118,22 @@ export async function withdraw(t: T, id: string) {
 }
 
 /* ---------- budget ---------- */
-async function book(t: T, b: Budget, x: Omit<Ledger, 'id' | 'budget' | 'at'>) {
-  const id = uid();
+/** The only way to change a budget: one numbered line of the ledger with the sums before it. The same key cannot be booked twice. */
+async function book(t: T, b: Budget, x: Omit<Ledger, 'id' | 'budget' | 'at' | 'no'>, id = uid()) {
+  need(!(await t.get('ledger', id)), 'Эта операция уже проведена');
+  const y = new Date(t.now).getFullYear(), no = 'БО-' + y + '-' + String(await t.next('bud-' + y)).padStart(4, '0'), was = { was: b.total, wasRes: b.reserved, wasSpent: b.spent };
   b.total += x.dTotal; b.reserved += x.dRes; b.spent += x.dSpent; b.last = id;
   const c = x.cat && b.cats[x.cat]; if (c) { c.reserved += x.dRes; c.spent += x.dSpent; }
-  t.put('ledger', id, { ...x, budget: b.id, name: t.me.name }); t.put('budgets', b.id, b);
+  t.put('ledger', id, { ...x, ...was, no, budget: b.id, bname: b.name + ', ' + b.year, dept: b.dept, cur: b.cur, name: t.me.name }); t.put('budgets', b.id, b);
 }
 export async function createBudget(t: T, v: Pick<Budget, 'name' | 'year' | 'cur' | 'item' | 'dept' | 'approved' | 'status'> & { total: number; cats: Budget['cats'] }) {
   need(v.name.trim(), 'Укажите название'); need(v.year > 2000, 'Укажите год'); need(v.cur, 'Укажите валюту'); need(v.total >= 0, 'Сумма бюджета не может быть меньше нуля');
   need(v.status !== 'Утверждён' || v.approved, 'Укажите дату утверждения'); catsOk(v.cats, v.total);
   const b: Budget = { ...v, total: 0, reserved: 0, spent: 0, id: uid() };
-  await book(t, b, { kind: 'open', dTotal: v.total, dRes: 0, dSpent: 0, txt: v.name + ', ' + v.year }); t.note('Бюджет', 'Создан: ' + v.name + ' ' + v.year + ', ' + sumC(v.total, v.cur), b.id); return b;
+  await book(t, b, { kind: 'open', dTotal: v.total, dRes: 0, dSpent: 0, txt: v.name + ', ' + v.year, dLim: lims(v.cats, {}) }); t.note('Бюджет', 'Создан: ' + v.name + ' ' + v.year + ', ' + sumC(v.total, v.cur), b.id); return b;
 }
+/** By how much the limits differ. */
+const lims = (now: Budget['cats'], was: Budget['cats']) => Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(now)])].map((k) => [k, (now[k]?.lim || 0) - (was[k]?.lim || 0)] as [string, number]).filter(([, n]) => n));
 const catsOk = (c: Budget['cats'], total: number) => { const L = Object.values(c); need(!L.length || L.reduce((s, z) => s + z.lim, 0) <= total, 'Сумма категорий больше бюджета'); };
 const CARD: [keyof Budget, string][] = [['name', 'название'], ['item', 'статья'], ['dept', 'подразделение'], ['approved', 'дата утверждения'], ['status', 'статус']];
 /** Revision (new total or limits, with a reason) or a change of the details. What it was before stays in the ledger for good. */
@@ -141,13 +145,68 @@ export async function changeBudget(t: T, id: string, v: Partial<Pick<Budget, 'na
   need(v.total >= 0, 'Сумма бюджета не может быть меньше нуля'); catsOk(cats, v.total);
   const moved = JSON.stringify(Object.entries(cats).map(([k, c]) => [k, c.lim])) !== JSON.stringify(Object.entries(b.cats).map(([k, c]) => [k, c.lim]));
   need(!(d || moved) || why.trim(), 'Напишите причину пересмотра');
-  const { total: _t, lims: _l, ...rest } = v, s = (n?: number) => (n === undefined ? 'нет' : sumC(n)), was = b.total;
+  const { total: _t, lims: _l, ...rest } = v, s = (n?: number) => (n === undefined ? 'нет' : sumC(n));
   need((rest.status || b.status) !== 'Утверждён' || (rest.approved ?? b.approved), 'Укажите дату утверждения');
   const diff = [...[...new Set([...Object.keys(b.cats), ...Object.keys(cats)])].filter((k) => b.cats[k]?.lim !== cats[k]?.lim).map((k) => k + ': ' + s(b.cats[k]?.lim) + ' → ' + s(cats[k]?.lim)),
     ...CARD.filter(([k]) => k in rest && (rest as any)[k] !== b[k]).map(([k, n]) => { const f = (x: any) => (k === 'approved' ? fd(x) : x) || 'пусто'; return n + ': ' + f(b[k]) + ' → ' + f((rest as any)[k]); })].join('; ');
   need(d || moved || diff, 'Ничего не изменилось');
-  Object.assign(b, rest); b.cats = cats;
-  await book(t, b, { kind: d ? 'fund' : moved ? 'move' : 'edit', dTotal: d, dRes: 0, dSpent: 0, was, diff, txt: why.trim() || 'Изменены данные' }); t.note('Бюджет', b.name + ': ' + (d ? (d > 0 ? '+' : '') + sumC(d, b.cur) : moved ? 'перераспределение' : 'правка'), id);
+  const dLim = lims(cats, b.cats); Object.assign(b, rest); b.cats = cats;
+  await book(t, b, { kind: d ? 'fund' : moved ? 'move' : 'edit', dTotal: d, dRes: 0, dSpent: 0, diff, dLim, txt: why.trim() || 'Изменены данные' }); t.note('Бюджет', b.name + ': ' + (d ? (d > 0 ? '+' : '') + sumC(d, b.cur) : moved ? 'перераспределение' : 'правка'), id, { kind: 'budget', why: why.trim() });
+}
+
+/* ---------- corrections by hand ---------- */
+/** key is made when the form opens: a second click or a repeated request finds it already used. */
+export interface Fix { key: string; why: string; basis?: string; com?: string }
+const said = (x: Fix) => { need(x.why.trim(), 'Напишите причину'); return { txt: x.why.trim(), ...(x.basis?.trim() ? { basis: x.basis.trim() } : {}), ...(x.com?.trim() ? { com: x.com.trim() } : {}) }; };
+const openBud = async (t: T, id: string) => { const b = await t.must<Budget>('budgets', id, 'Бюджет'); need(b.status !== 'Закрыт', 'Бюджет «' + b.name + '» закрыт: операции по нему не проводятся'); return b; };
+const limit = (b: Budget, cat: string, d: number) => { if (!cat) return {}; need(b.cats[cat], 'Категории «' + cat + '» нет в бюджете'); b.cats[cat].lim += d; need(b.cats[cat].lim >= 0, 'Лимит категории «' + cat + '» не может быть меньше нуля'); return { dLim: { [cat]: d } }; };
+const more = (n: number, cur: string) => (n > 0 ? '+' : '−') + sumC(Math.abs(n), cur);
+/** Add money to the plan or take it away. d in hundredths. */
+export async function adjust(t: T, x: Fix & { budget: string; cat: string; d: number }) {
+  const w = said(x), b = await openBud(t, x.budget); need(x.d, 'Укажите сумму'); need(b.total + x.d >= 0, 'Бюджет не может стать меньше нуля: сейчас ' + sumC(b.total, b.cur));
+  const l = limit(b, x.cat, x.d); catsOk(b.cats, b.total + x.d);
+  await book(t, b, { kind: 'fund', dTotal: x.d, dRes: 0, dSpent: 0, cat: x.cat, ...l, ...w }, x.key); t.note('Бюджет', b.name + ': ' + more(x.d, b.cur) + (x.cat && ', ' + x.cat), b.id, { kind: 'budget', why: w.txt });
+}
+/** Between categories of one budget, or between budgets of departments: then the plan of one goes down and of the other up. */
+export async function transfer(t: T, x: Fix & { from: string; fromCat: string; to: string; toCat: string; sum: number }) {
+  const w = said(x), a = await openBud(t, x.from); need(x.sum > 0, 'Укажите сумму'); need(x.from !== x.to || x.fromCat !== x.toCat, 'Выберите, куда перенести');
+  need(x.sum <= room(a, x.fromCat), 'Можно перенести не больше свободного: ' + sumC(Math.max(0, room(a, x.fromCat)), a.cur));
+  if (x.from === x.to) {
+    need(Object.keys(a.cats).length, 'Бюджет не разделён на категории'); const dLim = { ...limit(a, x.fromCat, -x.sum).dLim, ...limit(a, x.toCat, x.sum).dLim }; catsOk(a.cats, a.total);
+    await book(t, a, { kind: 'move', dTotal: 0, dRes: 0, dSpent: 0, dLim, diff: (x.fromCat || 'не распределено') + ' → ' + (x.toCat || 'не распределено') + ': ' + sumC(x.sum, a.cur), ...w }, x.key);
+    t.note('Бюджет', a.name + ': ' + sumC(x.sum, a.cur) + ' из «' + (x.fromCat || 'не распределено') + '» в «' + (x.toCat || 'не распределено') + '»', a.id, { kind: 'budget', why: w.txt }); return;
+  }
+  const b = await openBud(t, x.to); need(a.cur === b.cur, 'Валюты бюджетов разные: ' + a.cur + ' и ' + b.cur); const k1 = x.key + '-1', k2 = x.key + '-2', way = a.name + (x.fromCat && ', ' + x.fromCat) + ' → ' + b.name + (x.toCat && ', ' + x.toCat);
+  const l1 = limit(a, x.fromCat, -x.sum), l2 = limit(b, x.toCat, x.sum); catsOk(a.cats, a.total - x.sum); catsOk(b.cats, b.total + x.sum);
+  await book(t, a, { kind: 'transfer', dTotal: -x.sum, dRes: 0, dSpent: 0, cat: x.fromCat, ...l1, pair: k2, diff: way, ...w }, k1); await book(t, b, { kind: 'transfer', dTotal: x.sum, dRes: 0, dSpent: 0, cat: x.toCat, ...l2, pair: k1, diff: way, ...w }, k2);
+  t.note('Бюджет', way + ': ' + sumC(x.sum, a.cur), a.id, { kind: 'budget', why: w.txt });
+}
+/** Real spending that no purchase shows, or a mistake in it. Never touches the plan and the reserve. */
+export async function fixSpent(t: T, x: Fix & { budget: string; cat: string; d: number; pur?: string }) {
+  const w = said(x), b = await openBud(t, x.budget), p = x.pur ? await t.must<Purchase>('purchases', x.pur, 'Закупка') : undefined; need(x.d, 'Укажите сумму');
+  need(!p || (p.status === 'received' && p.budget === b.id), 'Закупка не получена или оплачена из другого бюджета'); const cat = p ? p.cat : x.cat, c = b.cats[cat];
+  need(!Object.keys(b.cats).length || c, 'Выберите категорию бюджета'); need(b.spent + x.d >= 0 && (!c || c.spent + x.d >= 0), 'Расход не может стать меньше нуля');
+  need(!p || p.fact + Object.values(S.ledger).reduce((s, o) => s + (o.pur === p.id && (o.kind === 'fix' || o.kind === 'storno') ? o.dSpent : 0), 0) + x.d >= 0, 'Расход по закупке ' + p?.no + ' не может стать меньше нуля');
+  await book(t, b, { kind: 'fix', dTotal: 0, dRes: 0, dSpent: x.d, cat, ...(p ? { pur: p.id, purNo: p.no, reqNo: p.reqNo } : {}), ...w }, x.key); t.note('Бюджет', b.name + ': расход ' + more(x.d, b.cur) + (p ? ', закупка ' + p.no : ''), b.id, { kind: 'budget', why: w.txt });
+}
+/** Why the operation cannot be taken back; empty when it can. */
+export function stopStorno(o: Ledger): string {
+  if (['reserve', 'spend', 'release'].includes(o.kind)) return 'Операция связана с закупкой: резерв снимает отмена закупки, расход исправляет «Корректировка расхода»';
+  if (!['fund', 'move', 'transfer', 'fix'].includes(o.kind)) return o.kind === 'storno' ? 'Это уже сторно: проведите операцию заново' : 'Эту операцию не сторнируют: измените сумму корректировкой';
+  if (S.ledger['s-' + o.id]) return 'Операция уже сторнирована: ' + S.ledger['s-' + o.id].no;
+  if (!o.no) return 'Операция старого формата: исправьте её обычной корректировкой'; const b = S.buds[o.budget]; return !b ? 'Бюджет удалён' : b.status === 'Закрыт' ? 'Бюджет закрыт' : '';
+}
+/** Take an operation back with an opposite one. The first line stays; its id gives the id of the second, so it can happen only once. */
+export async function storno(t: T, id: string, why: string) {
+  const o = await t.must<Ledger>('ledger', id, 'Операция'), stop = stopStorno({ ...o, id }), w = said({ key: '', why }); need(!stop, stop);
+  for (const z of [{ ...o, id }, ...(o.pair ? [{ ...(await t.must<Ledger>('ledger', o.pair, 'Операция')), id: o.pair }] : [])]) {
+    const b = await openBud(t, z.budget), dLim: Record<string, number> = {}, c = z.cat && b.cats[z.cat];
+    need(b.total - z.dTotal >= 0, 'Бюджет «' + b.name + '» стал бы меньше нуля'); need(b.spent - z.dSpent >= 0 && (!c || c.spent - z.dSpent >= 0), 'Расход стал бы меньше нуля');
+    for (const [k, d] of Object.entries(z.dLim || {})) { limit(b, k, -d); dLim[k] = -d; }
+    catsOk(b.cats, b.total - z.dTotal);
+    await book(t, b, { kind: 'storno', of: z.id, dTotal: -z.dTotal, dRes: 0, dSpent: -z.dSpent, cat: z.cat || '', dLim, ...(z.pur ? { pur: z.pur, purNo: z.purNo, reqNo: z.reqNo } : {}), ...(z.pair ? { pair: 's-' + z.pair } : {}), diff: 'Сторно операции ' + z.no, ...w }, 's-' + z.id);
+  }
+  t.note('Бюджет', 'Сторно операции ' + o.no, o.budget, { kind: 'budget', why: w.txt });
 }
 
 /* ---------- finance decision ---------- */
@@ -175,13 +234,13 @@ export async function approve(t: T, id: string, x: { pick: number; budget: strin
   const over = q!.sumB - Math.max(0, room(b, x.cat)), extra = over > 0 ? 'сверх бюджета на ' + sumC(over, b.cur) : '', cat = Object.keys(b.cats).length ? x.cat : '';
   Object.assign(p, { status: 'approved', pick: x.pick, sum: o.sum, cur: o.cur, rate: q!.rate, rateOn: q!.date || today(), sumB: q!.sumB, budget: b.id, cat, decided: { at: new Date(t.now).toISOString(), by: t.me.email, name: t.me.name, why: x.why.trim() } });
   note(t, p, 'Утверждена: ' + o.sup + ', ' + sum(o.sum, o.cur) + (extra && ', ' + extra) + (x.why.trim() ? '. ' + x.why.trim() : '')); save(t, p);
-  await book(t, b, { kind: 'reserve', dTotal: 0, dRes: q!.sumB, dSpent: 0, pur: id, cat, txt: p.no + ', ' + o.sup + (extra && '; ' + extra) });
-  await lines(t, p, 'Утверждено', 'Утверждена финансами'); t.note('Решение финансов', p.no + ' утверждена: ' + sumC(q!.sumB, b.cur) + (extra && ', ' + extra), id);
+  await book(t, b, { kind: 'reserve', dTotal: 0, dRes: q!.sumB, dSpent: 0, pur: id, purNo: p.no, reqNo: p.reqNo, cat, txt: p.no + ', ' + o.sup + (extra && '; ' + extra) });
+  await lines(t, p, 'Утверждено', 'Утверждена финансами'); t.note('Решение финансов', p.no + ' утверждена: ' + sumC(q!.sumB, b.cur) + (extra && ', ' + extra), id, { kind: 'approve', why: x.why.trim() });
 }
 export async function refuse(t: T, id: string, to: 'draft' | 'rejected', why: string) {
   need(why.trim(), 'Напишите причину'); const p = await getPur(t, id); need(p.status === 'approval', 'Решение уже принято');
   p.status = to; note(t, p, (to === 'draft' ? 'Возвращена на доработку: ' : 'Отклонена: ') + why.trim()); save(t, p);
-  await lines(t, p, to === 'draft' ? 'Закупка' : 'Проверка', (to === 'draft' ? 'Возвращена на доработку: ' : 'Отклонена: ') + why.trim()); t.note('Решение финансов', p.no + (to === 'draft' ? ': на доработку' : ': отклонена'), id);
+  await lines(t, p, to === 'draft' ? 'Закупка' : 'Проверка', (to === 'draft' ? 'Возвращена на доработку: ' : 'Отклонена: ') + why.trim()); t.note('Решение финансов', p.no + (to === 'draft' ? ': на доработку' : ': отклонена'), id, { kind: 'reject', why: why.trim() });
 }
 
 /* ---------- order, changes, receiving ---------- */
@@ -199,7 +258,7 @@ export function needsAgain(p: Purchase, o: Offer): string {
 }
 async function release(t: T, p: Purchase, txt: string) {
   const b = await t.must<Budget>('budgets', p.budget, 'Бюджет');
-  await book(t, b, { kind: 'release', dTotal: 0, dRes: -p.sumB, dSpent: 0, pur: p.id, cat: p.cat, txt: p.no + ': ' + txt });
+  await book(t, b, { kind: 'release', dTotal: 0, dRes: -p.sumB, dSpent: 0, pur: p.id, purNo: p.no, reqNo: p.reqNo, cat: p.cat, txt: p.no + ': ' + txt });
   Object.assign(p, { budget: '', cat: '', sumB: 0, sum: 0, cur: '', rate: 0, rateOn: '', pick: -1, decided: null });
 }
 /** The supplier changed the conditions after approval. Returns the reason when finance has to decide again. */
@@ -217,7 +276,7 @@ export async function changeApproved(t: T, id: string, o: Offer, why: string): P
 }
 export async function cancel(t: T, id: string, why: string) {
   need(why.trim(), 'Напишите причину'); const p = await getPur(t, id); need(['draft', 'approved', 'ordered'].includes(p.status), p.status === 'approval' ? 'Сначала отзовите закупку с утверждения' : 'Закупка уже завершена');
-  if (p.budget) await release(t, p, 'закупка отменена'); p.status = 'cancelled'; note(t, p, 'Отменена: ' + why.trim()); save(t, p); await lines(t, p, 'Проверка', 'Отменена: ' + why.trim()); t.note('Закупка', p.no + ': отменена', id);
+  if (p.budget) await release(t, p, 'закупка отменена'); p.status = 'cancelled'; note(t, p, 'Отменена: ' + why.trim()); save(t, p); await lines(t, p, 'Проверка', 'Отменена: ' + why.trim()); t.note('Закупка', p.no + ': отменена', id, { why: why.trim() });
 }
 export async function receive(t: T, id: string, x: { date: string; waybill: string; loc: string; mol: string; note: string; rate?: number; units: Unit[]; photos?: Photo[] }) {
   const p = await getPur(t, id); need(p.status === 'ordered', p.status === 'received' ? 'Закупка уже принята' : 'Закупка не заказана'); need(x.date, 'Укажите дату'); need(x.waybill.trim(), 'Укажите номер накладной');
@@ -229,7 +288,7 @@ export async function receive(t: T, id: string, x: { date: string; waybill: stri
   const photos = (x.photos || []).map((f) => putPhoto(t, f, id));
   p.status = 'received'; p.fact = fact; p.recv = { date: x.date, waybill: x.waybill.trim(), sum: s, rate, loc: x.loc, mol: x.mol, note: x.note, name: t.me.name, assets: ids, photos };
   note(t, p, 'Получено: ' + x.units.length + ' ед., ' + sum(s, p.cur)); save(t, p);
-  await book(t, b, { kind: 'spend', dTotal: 0, dRes: -p.sumB, dSpent: fact, pur: id, cat: p.cat, txt: p.no + ', ' + o.sup + (fact < p.sumB ? '; возвращено в бюджет ' + sumC(p.sumB - fact, b.cur) : '') });
+  await book(t, b, { kind: 'spend', dTotal: 0, dRes: -p.sumB, dSpent: fact, pur: id, purNo: p.no, reqNo: p.reqNo, cat: p.cat, txt: p.no + ', ' + o.sup + (fact < p.sumB ? '; возвращено в бюджет ' + sumC(p.sumB - fact, b.cur) : '') });
   say(t, r, 'Закупка ' + p.no + ' получена и поставлена на учёт'); t.put('requests', r.id, r); t.note('Приёмка', p.no + ': ' + x.units.length + ' ед.', id);
 }
 export const planned = (p: Purchase) => fromC(p.sumB);

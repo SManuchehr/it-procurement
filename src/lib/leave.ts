@@ -26,9 +26,8 @@ export async function finishLeave(t: T, id: string) {
   need(!u.eq.length, 'Сначала примите на склад: ' + u.eq.map((a) => a.inv).join(', ')); need(!u.reqs.length, 'Сначала закройте заявки: ' + u.reqs.map(rno).join(', '));
   t.put('staff', id, { ...p, gone: today() }); t.note('Сотрудники', p.name + ': увольнение завершено');
 }
-/** For rows entered by mistake; whoever has equipment leaves through the steps above. */
-export async function delPerson(t: T, id: string) {
-  const p = await person(t, id), n = holds(p.name).length; need(!n, 'За сотрудником числится оборудование: ' + n + ' ед. Сначала примите его на склад');
-  t.del('staff', id); t.note('Сотрудники', 'Удалён из списка: ' + (p.name || p.pos));
+/** The person can no longer sign in. The record stays: it can be opened again, and only the superadministrator deletes records. */
+export async function closeAccess(t: T, mail: string) {
+  const a = await t.get('roles', mail); need(a, 'Доступа у этой почты нет'); need(a!.role, 'Доступ уже закрыт'); const { id: _i, by: _b, at: _a, ...x } = a!;
+  t.put('roles', mail, { ...x, role: '', was: a!.role, off: 'закрыл администратор' }); t.note('Доступ', mail + ': доступ закрыт');
 }
-export async function closeAccess(t: T, mail: string) { t.del('roles', mail); t.note('Доступ', mail + ': доступ убран'); }

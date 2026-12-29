@@ -1,6 +1,6 @@
 // Shell: side menu with search, account and connection status; the current page, dialogs, toast.
 import { Component, type ReactNode, useEffect, useState } from 'react';
-import { BookOpen, ChartColumn, ClipboardCheck, ClipboardList, House, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, ScanLine, Search as Loupe, Settings as Gear, ShoppingCart, Sun, Users, Wallet, X } from 'lucide-react';
+import { BookOpen, ChartColumn, ClipboardCheck, ClipboardList, History, House, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, ScanLine, Search as Loupe, Settings as Gear, ShoppingCart, Sun, Trash2, Users, Wallet, X } from 'lucide-react';
 import { watchHr } from './lib/hrfile';
 import { S, hasDb, toast, tryRole, useStore, useToast, toastState } from './lib/store';
 import { can, roleName, roles, scopeOf } from './lib/roles';
@@ -11,6 +11,9 @@ import { Board } from './components/Board';
 import { Purchases } from './components/Purchases';
 import { Purchase } from './components/Purchase';
 import { Budget } from './components/Budget';
+import { Operations } from './components/BudgetOps';
+import { Audit } from './components/Audit';
+import { Trash } from './components/Trash';
 import { LegacyBar } from './components/Admin';
 import { Request } from './components/Request';
 import { Registry } from './components/Registry';
@@ -30,7 +33,7 @@ import { Login } from './components/Login';
 import { cx } from './ui';
 
 const MAIN = [['obzor', 'Обзор', House], ['doska', 'Заявки', ClipboardList], ['zakupki', 'Закупки', ShoppingCart], ['budget', 'Бюджет', Wallet], ['reestr', 'Реестр активов', Laptop], ['skan', 'Сканировать QR', ScanLine], ['inventar', 'Инвентаризация', ClipboardCheck], ['shtat', 'Сотрудники', Users], ['otchety', 'Отчёты', ChartColumn]] as const;
-const MORE = [['spravochnik', 'Справочники', BookOpen], ['nastroiki', 'Настройки', Gear]] as const;
+const MORE = [['spravochnik', 'Справочники', BookOpen], ['zhurnal', 'Журнал действий', History], ['korzina', 'Корзина', Trash2], ['nastroiki', 'Настройки', Gear]] as const;
 
 function Toast() {
   useToast();
@@ -103,12 +106,12 @@ export function App({ firebase }: { firebase: boolean }) {
   }, []);
 
   const hires = S.ready && can('hire'); useEffect(() => (hires ? watchHr() : undefined), [hires, S.me?.email]);
-  const title = view === 'z' ? 'Заявка' : view === 'p' ? 'Закупка' : view === 'i' ? 'Инвентаризация' : view === 'a' ? 'Оборудование' : [...MAIN, ...MORE].find(([k]) => k === view)![1];
+  const title = view === 'z' ? 'Заявка' : view === 'p' ? 'Закупка' : view === 'i' ? 'Инвентаризация' : view === 'a' ? 'Оборудование' : view === 'operacii' ? 'Операции бюджета' : [...MAIN, ...MORE].find(([k]) => k === view)![1];
   useEffect(() => { document.title = title + ' · IT-оборудование'; }, [title]);
   const bad = !online || /недоступна/.test(S.mode), wait = /…$/.test(S.mode) || (firebase && S.pending > 0);
   const state = !online ? 'Нет связи' + (S.pending ? ': не закрывайте вкладку, есть несохранённое' : '') : /недоступна|…$/.test(S.mode) || !firebase ? S.mode : S.pending ? 'Сохранение…' : 'Общая база подключена';
   const link = ([k, l, Ico]: (typeof MAIN)[number] | (typeof MORE)[number]) => {
-    const on = view === k || (view === 'z' && k === 'doska') || (view === 'p' && k === 'zakupki') || (view === 'i' && k === 'inventar') || (view === 'a' && k === 'skan');
+    const on = view === k || (view === 'z' && k === 'doska') || (view === 'p' && k === 'zakupki') || (view === 'operacii' && k === 'budget') || (view === 'i' && k === 'inventar') || (view === 'a' && k === 'skan');
     return <a key={k} href={'#' + k} aria-current={on ? 'page' : undefined} onClick={(e) => { if (!mayLeave()) e.preventDefault(); else setMenu(false); }} className={cx('flex min-h-10 items-center gap-2.5 rounded-lg px-3 no-underline focus-visible:outline-white', on ? 'bg-sidesel font-medium text-white' : 'text-sidetext hover:bg-sidehov')}><Ico size={18} />{l}</a>;
   };
 
@@ -141,7 +144,7 @@ export function App({ firebase }: { firebase: boolean }) {
         <main className="px-6 py-5 max-sm:px-4 max-sm:py-4">
           <div className="mx-auto max-w-[1440px]">
             <LegacyBar />
-            <Guard key={h}>{view === 'z' ? <Request key={req!} id={req!} /> : view === 'p' ? <Purchase key={pur!} id={pur!} /> : view === 'i' ? <StocktakeOne key={chk!} id={chk!} /> : view === 'a' ? <Unit key={unit!} code={'#' + unit!} /> : view === 'skan' ? <Scan /> : view === 'inventar' ? <Stocktake /> : view === 'doska' ? <Board /> : view === 'zakupki' ? <Purchases /> : view === 'budget' ? <Budget /> : view === 'reestr' ? <Registry /> : view === 'shtat' ? <Staff key={personKey()} /> : view === 'otchety' ? <Reports /> : view === 'spravochnik' ? <Dicts /> : view === 'nastroiki' ? <Settings /> : <Home />}</Guard>
+            <Guard key={h}>{view === 'z' ? <Request key={req!} id={req!} /> : view === 'p' ? <Purchase key={pur!} id={pur!} /> : view === 'i' ? <StocktakeOne key={chk!} id={chk!} /> : view === 'a' ? <Unit key={unit!} code={'#' + unit!} /> : view === 'skan' ? <Scan /> : view === 'inventar' ? <Stocktake /> : view === 'doska' ? <Board /> : view === 'zakupki' ? <Purchases /> : view === 'budget' ? <Budget /> : view === 'operacii' ? <Operations /> : view === 'zhurnal' ? <Audit /> : view === 'korzina' ? <Trash /> : view === 'reestr' ? <Registry /> : view === 'shtat' ? <Staff key={personKey()} /> : view === 'otchety' ? <Reports /> : view === 'spravochnik' ? <Dicts /> : view === 'nastroiki' ? <Settings /> : <Home />}</Guard>
           </div>
         </main>
       </div>

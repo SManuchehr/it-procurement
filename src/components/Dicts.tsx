@@ -5,7 +5,8 @@ import { changeDict, S, toast } from '../lib/store';
 import { dictList } from '../lib/logic';
 import { norm } from '../lib/util';
 import { DICTS } from '../lib/model';
-import { Confirm } from './bits';
+import { dropWord } from '../lib/trash';
+import { askDelete, mayDelete } from './Del';
 import { can } from '../lib/roles';
 import { Grades, Rates, Suppliers } from './Refs';
 import { btn, cx, empty, head, note, panel } from '../ui';
@@ -114,7 +115,7 @@ export function Dicts() {
                     <td className="w-[150px] text-xs whitespace-nowrap text-mute max-md:hidden">{use.get(v) ? 'в данных: ' + use.get(v) : 'не используется'}</td>
                     <td className="w-[1%] text-right whitespace-nowrap">
                       <button type="button" className={btn.icon} aria-label={'Изменить ' + v} title="Изменить" onClick={() => { setEdit(i); setRen(v); }}><Pencil size={16} /></button>
-                      <Confirm className="min-h-9 min-w-9 border-transparent bg-transparent px-2 text-mute hover:bg-badbg hover:text-bad" title="Удалить" aria-label={'Удалить ' + v} ask={'Удалить «' + v + '» из справочника?'} text="В заявках и карточках, где значение уже указано, оно останется." ok="Удалить" onConfirm={() => { setEdit(-1); return changeDict(dk, (x) => x.filter((z) => z !== v), '«' + v + '» удалено из справочника'); }}><Trash2 size={16} /></Confirm>
+                      {mayDelete() && <button type="button" className="min-h-9 min-w-9 border-transparent bg-transparent px-2 text-mute hover:bg-badbg hover:text-bad" title="Удалить в корзину" aria-label={'Удалить ' + v} onClick={() => { setEdit(-1); askDelete({ title: 'Удалить значение?', name: v, text: 'В заявках и карточках, где значение уже указано, оно останется. Из корзины его можно вернуть.', run: (t, why) => dropWord(t, dk, v, why) }); }}><Trash2 size={16} /></button>}
                     </td>
                   </tr>
                 ))}

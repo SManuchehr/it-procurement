@@ -1,9 +1,10 @@
 // Direct requests past the application: what the server itself refuses, role by role.
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { as, denied, env, fs, pull, raw, reset, start, USERS } from './env';
 import { S } from '../src/lib/store';
 import * as ops from '../src/lib/ops';
+import { toTrash } from '../src/lib/trash';
 import * as buy from '../src/lib/buy';
 
 beforeAll(() => start('demo-rules')); afterAll(() => env.cleanup()); beforeEach(reset);
@@ -43,6 +44,8 @@ test('свои права: действует запись роли, меняе�
   // A role of one's own: sees everything, checks requests, does nothing else.
   await raw(async (set) => { await set('roles/' + mail('viewer'), { role: 'checker' }); await set('requests/q', { dept: 'Склад', empMail: 'x' }); await set('purchases/q', { status: 'draft' }); });
   await denied(getDoc(doc(fs('viewer'), 'requests/q')));
+  // The application learns the role from the same record the rules read.
+  USERS.viewer.role = 'checker'; onTestFinished(() => { USERS.viewer.role = 'viewer'; });
   await put('admin', 'checker', ['all', 'req.process']); await getDoc(doc(fs('viewer'), 'requests/q')); await denied(getDoc(doc(fs('viewer'), 'purchases/q'))); await denied(getDoc(doc(fs('viewer'), 'journal/q')));
   const r = await as('head', (t) => ops.createReq(t, form())); await as('viewer', (t) => ops.acceptReq(t, r.id, { grade: 'G2', lines: ops.linesFor(['Ноутбук'], 'G2') })); expect(S.reqs[r.id].status).toBe('В работе');
   await denied(as('viewer', (t) => ops.addAssets(t, { type: 'Ноутбук', acc: D }, ['A1']))); await denied(as('viewer', (t) => ops.createReq(t, form()))); await denied(as('viewer', (t) => buy.createPurchase(t, r.id, [S.reqs[r.id].lines[0].id])));
@@ -55,18 +58,18 @@ test('свои права: действует запись роли, меняе�
   await put('admin', 'checker', ['all', 'access']); await put('admin', 'boss2', ['all', 'access']); await setDoc(doc(fs('viewer'), 'roles/n1@test.tj'), { role: 'editor' });
   for (const role of ['admin', 'sysadmin', 'boss2']) for (const u of ['viewer', 'sysadmin']) await denied(setDoc(doc(fs(u), 'roles/n2@test.tj'), { role }));
   // A deleted role gives nothing.
-  await deleteDoc(doc(fs('admin'), 'rights/checker')); await denied(getDoc(doc(fs('viewer'), 'requests/q'))); await denied(getDoc(doc(fs('viewer'), 'settings/org')));
+  await as('admin', (t) => toTrash(t, 'rights', 'checker', 'x')); await denied(getDoc(doc(fs('viewer'), 'requests/q'))); await denied(getDoc(doc(fs('viewer'), 'settings/org')));
 });
 test('бюджет ведут финансы: пересмотр с причиной, прежняя сумма остаётся, историю не подделать', async () => {
   const make = (u: string) => as(u, (t) => buy.createBudget(t, { name: 'IT ' + u, year: 2026, cur: 'TJS', item: '', dept: '', approved: D, status: 'Утверждён', total: 1000000, cats: {} }));
   await only(['admin', 'fin', 'fin2'], make); const b = Object.values(S.buds).find((z) => z.name === 'IT fin')!;
   await expect(as('fin', (t) => buy.changeBudget(t, b.id, { total: 1500000, lims: {} }, ' '))).rejects.toThrow('причину');
   await as('fin', (t) => buy.changeBudget(t, b.id, { total: 1500000, lims: { 'Ноутбуки': 900000 } }, 'Приказ 1')); await as('fin2', (t) => buy.changeBudget(t, b.id, { total: 1200000, lims: { 'Ноутбуки': 700000 } }, 'Приказ 2')); await as('fin', (t) => buy.changeBudget(t, b.id, { total: 1200000, name: 'IT-2026', lims: { 'Ноутбуки': 700000 } }, ''));
-  const H = Object.values(S.ledger).filter((o) => o.budget === b.id).sort((x, y) => (x.at < y.at ? -1 : 1)); expect(H.map((o) => [o.kind, o.was, o.dTotal, o.txt])).toEqual([['open', undefined, 1000000, 'IT fin, 2026'], ['fund', 1000000, 500000, 'Приказ 1'], ['fund', 1500000, -300000, 'Приказ 2'], ['edit', 1200000, 0, 'Изменены данные']]);
+  const H = Object.values(S.ledger).filter((o) => o.budget === b.id).sort((x, y) => (x.at < y.at ? -1 : 1)); expect(H.map((o) => [o.kind, o.was, o.dTotal, o.txt])).toEqual([['open', 0, 1000000, 'IT fin, 2026'], ['fund', 1000000, 500000, 'Приказ 1'], ['fund', 1500000, -300000, 'Приказ 2'], ['edit', 1200000, 0, 'Изменены данные']]);
   expect(H[1].diff).toContain('Ноутбуки: нет → 9'); expect(H[3].diff).toBe('название: IT fin → IT-2026'); expect(H[2].by).toBe(mail('fin2'));
   await expect(as('fin', (t) => buy.changeBudget(t, b.id, { total: 1200000, lims: { 'Ноутбуки': 700000 } }, 'x'))).rejects.toThrow('Ничего не изменилось');
-  const lie = (op: object, d = 100) => as('fin', async (t) => { const x = await t.must('budgets', b.id, ''); x.total += d; x.last = 'z' + t.op; t.put('budgets', b.id, x); t.put('ledger', x.last, { budget: b.id, kind: 'fund', dTotal: d, dRes: 0, dSpent: 0, txt: 'y', was: x.total - d, ...op }); });
-  await denied(lie({ was: 1 })); await denied(lie({ txt: '' })); await denied(lie({ dTotal: 5 })); await lie({}); for (const u of all) await denied(deleteDoc(doc(fs(u), 'budgets/' + b.id)));
+  const lie = (op: object, d = 100) => as('fin', async (t) => { const x = await t.must('budgets', b.id, ''); x.total += d; x.last = 'z' + t.op; t.put('budgets', b.id, x); const n = await t.next('bud-2026'); t.put('ledger', x.last, { no: 'БО-2026-' + String(n).padStart(4, '0'), budget: b.id, kind: 'fund', dTotal: d, dRes: 0, dSpent: 0, txt: 'y', was: x.total - d, wasRes: 0, wasSpent: 0, ...op }); });
+  await denied(lie({ was: 1 })); await denied(lie({ txt: '' })); await denied(lie({ dTotal: 5 })); await denied(lie({ no: 'БО-2026-0001' })); await denied(lie({ wasSpent: 7 })); await lie({}); for (const u of all) await denied(deleteDoc(doc(fs(u), 'budgets/' + b.id)));
 });
 test('заявки: только свой отдел, после принятия руководитель не правит, исключение утверждает администратор', async () => {
   await only(['admin', 'sysadmin', 'editor', 'editor2', 'head'], (u) => as(u, (t) => ops.createReq(t, form()))); await denied(as('head', (t) => ops.createReq(t, form('Склад'))));
@@ -93,7 +96,8 @@ test('склад: прямой перехват чужого резерва, з�
 test('журналы нельзя исправить или удалить никому, даже администратору', async () => {
   await raw(async (set) => { await set('journal/j', { by: 'x' }); await set('ledger/l', { by: 'x', budget: 'b' }); });
   for (const u of all) for (const p of ['journal/j', 'ledger/l']) { await denied(updateDoc(doc(fs(u), p), { txt: 'y' })); await denied(deleteDoc(doc(fs(u), p))); }
-  await denied(setDoc(doc(fs('editor'), 'journal/k'), { by: mail('fin'), ts: serverTimestamp() })); await denied(setDoc(doc(fs('viewer'), 'journal/k'), { by: mail('viewer'), ts: serverTimestamp() }));
+  await denied(setDoc(doc(fs('editor'), 'journal/k'), { by: mail('fin'), ts: serverTimestamp() })); await denied(setDoc(doc(fs('viewer'), 'journal/k'), { by: mail('viewer'), role: 'admin', ts: serverTimestamp() })); await setDoc(doc(fs('viewer'), 'journal/k'), { by: mail('viewer'), role: 'viewer', ts: serverTimestamp() });
+  for (const u of ['viewer', 'admin']) { await denied(updateDoc(doc(fs(u), 'journal/k'), { txt: 'y' })); await denied(deleteDoc(doc(fs(u), 'journal/k'))); }
 });
 test('бюджет: ни прямой записью, ни лишней суммой, ни дважды по одной закупке', async () => {
   const b = await as('admin', (t) => buy.createBudget(t, { name: 'IT', year: 2026, cur: 'TJS', item: '', dept: '', approved: D, status: 'Утверждён', total: 1000000, cats: {} }));
@@ -104,7 +108,7 @@ test('бюджет: ни прямой записью, ни лишней сумм
   // The buyer cannot touch the offers while finance decides; finance cannot change them at all.
   for (const u of ['buyer', 'fin', 'admin']) await denied(as(u, async (t) => { const x = await t.must('purchases', p.id, ''); x.offers[0].sum = 1; t.put('purchases', p.id, x); }));
   const cheat = (f: (x: any, bud: any, op: any) => void) => as('fin', async (t) => {
-    const x = await t.must('purchases', p.id, ''), bud = await t.must('budgets', b.id, ''), op: any = { budget: b.id, kind: 'reserve', dTotal: 0, dRes: 300000, dSpent: 0, pur: p.id, cat: '', txt: '', name: '' };
+    const x = await t.must('purchases', p.id, ''), bud = await t.must('budgets', b.id, ''), op: any = { no: 'БО-2026-' + String(await t.next('bud-2026')).padStart(4, '0'), was: bud.total, wasRes: bud.reserved, wasSpent: bud.spent, budget: b.id, kind: 'reserve', dTotal: 0, dRes: 300000, dSpent: 0, pur: p.id, cat: '', txt: '', name: '' };
     Object.assign(x, { status: 'approved', pick: 0, sum: 3000, cur: 'TJS', rate: 1, rateOn: D, sumB: 300000, budget: b.id, cat: '', decided: {} }); bud.reserved += 300000; bud.last = 'op1' + t.op; f(x, bud, op); t.put('purchases', p.id, x); t.put('budgets', b.id, bud); t.put('ledger', bud.last, op);
   });
   await denied(cheat((x, bud, op) => { x.sumB = 100; bud.reserved = 100; op.dRes = 100; })); await denied(cheat((_x, bud) => { bud.reserved = 1; })); await denied(cheat((x) => { x.rate = 0.5; })); await denied(cheat((x) => { x.offers[0].sup = 'Б'; })); await denied(cheat((_x, bud) => { bud.total += 5; }));

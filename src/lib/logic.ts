@@ -112,7 +112,9 @@ export function forecast() {
   }
   return { by, blank, n };
 }
+/** Later corrections of what a purchase cost. */
+const fixes = (id: string) => Object.values(S.ledger).reduce((s, o) => s + (o.pur === id && (o.kind === 'fix' || o.kind === 'storno') ? o.dSpent : 0), 0);
 export const spentBy = (y: number, key: (p: Purchase) => string, cur: string) => {
-  const m: Record<string, number> = {}; for (const p of Object.values(S.purs)) if (p.status === 'received' && p.recv!.date.startsWith(String(y)) && S.buds[p.budget]?.cur === cur) m[key(p) || 'Не указано'] = (m[key(p) || 'Не указано'] || 0) + fromC(p.fact); return Object.entries(m).sort((a, b) => b[1] - a[1]);
+  const m: Record<string, number> = {}; for (const p of Object.values(S.purs)) if (p.status === 'received' && p.recv!.date.startsWith(String(y)) && S.buds[p.budget]?.cur === cur) m[key(p) || 'Не указано'] = (m[key(p) || 'Не указано'] || 0) + fromC(p.fact + fixes(p.id)); return Object.entries(m).sort((a, b) => b[1] - a[1]);
 };
 

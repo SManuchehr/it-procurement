@@ -6,11 +6,11 @@ import {
   signInWithEmailAndPassword, signInWithCustomToken, setPersistence, browserSessionPersistence, sendPasswordResetEmail, sendEmailVerification, signOut, type Auth, type User,
 } from 'firebase/auth';
 import {
-  connectFirestoreEmulator, getFirestore, collection, doc, onSnapshot, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, where,
+  connectFirestoreEmulator, getFirestore, collection, doc, onSnapshot, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, where,
   type Firestore, type QueryConstraint,
 } from 'firebase/firestore';
-import { attachShared, emit, fill, fillSetting, S, setMode, toast, type Account } from './store';
-import type { Db, Doc } from './db';
+import { attachShared, emit, fill, fillSetting, S, setMode, setOlder, toast, type Account } from './store';
+import { logLine, type Db, type Doc } from './db';
 import { adConf, ask, setAdConf, watchSession, type AdLog } from './ad';
 import { mailKey, type Tg, type TgState } from './tg';
 import { can, isBase, roleDef, scopeOf } from './roles';
@@ -59,7 +59,18 @@ export const adAsk = async <R,>(path: string, body?: unknown, url?: string) => a
 export const adLogs = async (n = 300): Promise<AdLog[]> => (await getDocs(query(collection(base, prefix + 'adlog'), orderBy('ts', 'desc'), limit(n)))).docs.map((d) => { const x = d.data(); return { ...x, id: d.id, at: x.ts?.toDate?.().toISOString() || '' } as AdLog; });
 export const resetPassword = (email: string) => sendPasswordResetEmail(auth, email);
 export const resendVerification = () => (user ? sendEmailVerification(user) : Promise.resolve());
-export const logout = () => signOut(auth).then(() => location.reload());
+/** The line about leaving is written while the server still knows the person; a bad connection does not hold them. */
+export async function logout() {
+  if (S.me) await Promise.race([logLine(fireDb(base, () => S.me, prefix), { act: 'Выход из системы', txt: S.me.name, kind: 'logout', mods: ['auth'] }), new Promise((r) => setTimeout(r, 2500))]).catch(() => { /* the former rules do not take such lines */ });
+  try { localStorage.removeItem(SEEN); } catch { /* storage is off */ }
+  await signOut(auth); location.reload();
+}
+const SEEN = 'itp-login';
+/** One line for one sign-in: opening the page again or in a second tab is the same sign-in. */
+function logLogin(db: Firestore, u: User, pre: string) {
+  const id = u.uid + ' ' + u.metadata.lastSignInTime; try { if (localStorage.getItem(SEEN) === id) return; localStorage.setItem(SEEN, id); } catch { return; }
+  logLine(fireDb(db, () => S.me, pre), { act: 'Вход в систему', txt: S.me!.name, kind: 'login', mods: ['auth'] }).catch(() => { /* the former rules do not take such lines */ });
+}
 
 /** Transactions on Firestore: the server checks the rules for the whole set and applies all of it or nothing. */
 export function fireDb(db: Firestore, me: () => Account | null, pre = ''): Db {
@@ -118,6 +129,8 @@ export function listen(db: Firestore, pre: string, me: Account) {
   else { col('requests', where('empMail', '==', me.email)); col('assets', where('hmail', '==', me.email)); }
   if (can('commerce')) { col('prices'); col('purchases'); col('budgets'); col('suppliers'); col('rates'); col('ledger'); }
   if (can('journal')) col('journal', orderBy('at', 'desc'), limit(400));
+  setOlder(async (before) => (await getDocs(query(collection(db, pre + 'journal'), orderBy('at', 'desc'), startAfter(before), limit(400)))).docs.map((d) => ({ ...d.data(), id: d.id } as Doc)));
+  if (can('req.delete')) onSnapshot(collection(db, pre + 'trash'), (s) => { fill('trash', s.docs.map((d) => [d.id, d.data()])); emit(); }, () => {});
   if (can('access')) onSnapshot(collection(db, pre + 'roles'), (s) => { S.acc = s.docs.map((x) => ({ email: x.id, role: '', ...x.data() })).sort((a, b) => (a.email < b.email ? -1 : 1)); emit(); }, () => { S.acc = []; emit(); });
 }
 
@@ -152,6 +165,6 @@ export function connectFirebase(C: FbConfig) {
     S.me = { email: em, name: a.name || u.displayName || em, role: a.role, dept: a.dept || '' };
     attachShared(fireDb(db, () => S.me, pre), async (p) => { const s = await getDoc(doc(db, pre + p)); return s.exists() ? { ...s.data(), id: s.id } : undefined; },
       async (c, f, v) => (await getDocs(f ? query(collection(db, pre + c), where(f, '==', v)) : collection(db, pre + c))).docs.map((d) => ({ ...d.data(), id: d.id } as Doc)));
-    fill('rights', rights); listen(db, pre, S.me); setGate({ phase: 'in' }); emit();
+    fill('rights', rights); listen(db, pre, S.me); setGate({ phase: 'in' }); emit(); logLogin(db, u, pre);
   });
 }

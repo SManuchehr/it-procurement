@@ -6,7 +6,7 @@ export type Act = 'all' | 'dept' | 'commerce' | 'journal' | 'export' | 'req.crea
 export interface RoleDef { id?: string; name: string; note: string; acts: Act[]; by?: string; at?: string }
 
 const BASE: Record<string, [string, string]> = {
-  admin: ['Суперадминистратор', 'всё, включая роли и права, бюджет, доступ и восстановление базы'], sysadmin: ['Администратор', 'пользователи, настройки, заявки, склад и закупки; без финансовых решений'],
+  admin: ['Суперадминистратор', 'всё, включая удаление записей и корзину, роли и права, бюджет, доступ и восстановление базы'], sysadmin: ['Администратор', 'пользователи, настройки, заявки, склад и закупки; без финансовых решений'],
   head: ['Руководитель подразделения', 'заявки своего подразделения'], editor: ['NavTech Service', 'проверка заявок, грейд, склад, закупки, выдача'], it: ['IT-специалист', 'подготовка рабочих мест, ремонт и проверка техники'],
   hr: ['HR-специалист', 'оформление новых сотрудников: заявка на технику создаётся сама; список сотрудников'],
   store: ['Кладовщик', 'приёмка, склад, выдача и возврат'], buyer: ['Менеджер закупок', 'поставщики, предложения, заказы'], fin: ['Финансовый отдел', 'бюджет и его пересмотр, выбор поставщика и утверждение суммы'],
@@ -15,7 +15,7 @@ const BASE: Record<string, [string, string]> = {
 /** Built-in rights. firestore.rules has the same lists for roles without a record in "rights". */
 export const MATRIX: Record<Act, string[]> = {
   all: ['admin', 'sysadmin', 'editor', 'it', 'store', 'buyer', 'fin', 'viewer', 'hr'], dept: ['head'], hire: ['admin', 'sysadmin', 'hr'],
-  'req.create': ['admin', 'sysadmin', 'editor', 'head'], 'req.process': ['admin', 'sysadmin', 'editor'], exc: ['admin', 'sysadmin'], 'req.delete': ['admin', 'sysadmin'],
+  'req.create': ['admin', 'sysadmin', 'editor', 'head'], 'req.process': ['admin', 'sysadmin', 'editor'], exc: ['admin', 'sysadmin'], 'req.delete': ['admin'],
   reserve: ['admin', 'sysadmin', 'editor'], prep: ['admin', 'sysadmin', 'editor', 'it'], issue: ['admin', 'sysadmin', 'editor', 'store'],
   stock: ['admin', 'sysadmin', 'editor', 'store'], repair: ['admin', 'sysadmin', 'editor', 'store', 'it'],
   buy: ['admin', 'sysadmin', 'editor', 'buyer'], commerce: ['admin', 'sysadmin', 'editor', 'buyer', 'store', 'fin', 'viewer'],
@@ -23,10 +23,10 @@ export const MATRIX: Record<Act, string[]> = {
   grades: ['admin', 'sysadmin', 'editor'], dicts: ['admin', 'sysadmin', 'editor', 'buyer', 'store', 'hr'], settings: ['admin', 'sysadmin'], access: ['admin', 'sysadmin'],
   journal: ['admin', 'sysadmin', 'editor', 'fin', 'viewer'], export: ['admin', 'sysadmin', 'editor', 'store', 'buyer', 'fin', 'viewer'], restore: ['admin'],
 };
-/** Rights as people see them, in groups. "restore" is not here: it belongs to the superadministrator only. */
+/** Rights as people see them, in groups. "restore" and "req.delete" (any deletion, the trash) are not here: they belong to the superadministrator only. */
 export const GROUPS: [string, [Act, string][]][] = [
   ['Что видит', [['all', 'Все подразделения'], ['dept', 'Только своё подразделение'], ['commerce', 'Цены, закупки и бюджет'], ['journal', 'Журнал операций'], ['export', 'Отчёты и выгрузка']]],
-  ['Заявки', [['req.create', 'Создать заявку'], ['hire', 'Оформить нового сотрудника (HR)'], ['req.process', 'Проверить, вернуть, отклонить, назначить грейд'], ['exc', 'Утвердить исключение из грейда'], ['req.delete', 'Удалять записи']]],
+  ['Заявки', [['req.create', 'Создать заявку'], ['hire', 'Оформить нового сотрудника (HR)'], ['req.process', 'Проверить, вернуть, отклонить, назначить грейд'], ['exc', 'Утвердить исключение из грейда']]],
   ['Склад и выдача', [['reserve', 'Зарезервировать со склада'], ['stock', 'Приёмка и движение оборудования'], ['prep', 'Подготовить рабочее место'], ['issue', 'Выдать сотруднику'], ['repair', 'Ремонт и проверка']]],
   ['Закупки и деньги', [['buy', 'Предложения и заказы'], ['suppliers', 'Поставщики'], ['approve', 'Утвердить или отклонить закупку'], ['budget', 'Создавать и пересматривать бюджет']]],
   ['Справочники и настройки', [['staff', 'Список сотрудников'], ['grades', 'Грейды'], ['dicts', 'Справочники'], ['settings', 'Организация и шаблоны'], ['access', 'Давать доступ людям']]],
@@ -40,7 +40,7 @@ export const roleName = (r: string) => S.rights[r]?.name || BASE[r]?.[0] || r;
 export const baseDef = (r: string): RoleDef => ({ name: BASE[r][0], note: BASE[r][1], acts: (Object.keys(MATRIX) as Act[]).filter((a) => MATRIX[a].includes(r)) });
 /** Superadministrator is never taken from the database: nobody can lock themselves out. */
 export const roleDef = (r: string): RoleDef => (r !== 'admin' && S.rights[r]) || (isBase(r) ? baseDef(r) : { name: r, note: '', acts: [] });
-export const roleCan = (r: string, a: Act) => (r === 'admin' ? a !== 'dept' : roleDef(r).acts.includes(a));
+export const roleCan = (r: string, a: Act) => (r === 'admin' ? a !== 'dept' : a !== 'req.delete' && a !== 'restore' && roleDef(r).acts.includes(a));
 
 export const role = () => S.me?.role || 'admin';
 /** Without accounts (local mode) everything is allowed. */

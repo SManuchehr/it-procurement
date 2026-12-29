@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { as, denied, env, reset, start } from './env';
 import { S } from '../src/lib/store';
 import * as ops from '../src/lib/ops';
+import { toTrash } from '../src/lib/trash';
 import { addExtra, ALL, checkDoc, finishCheck, inScope, mark, places, seen, settle, settled, startCheck, sums } from '../src/lib/stocktake';
 import { moveDoc } from '../src/lib/docs';
 import { renumberAll } from '../src/lib/backup';
@@ -43,7 +44,7 @@ test('смена номера: только администратор, преж
   await expect(as('sysadmin', (t) => ops.renumber(t, b.id, was, 'y'))).rejects.toThrow('уже использован');
   expect(await as('sysadmin', (t) => ops.renumber(t, a.id, '', 'По формату'))).toBe(`NT-NB-${Y}-0004`);
   S.assets = {}; await expect(as('sysadmin', (t) => ops.renumber(t, c.id, 'SRV-01', 'y'))).rejects.toThrow('повторно'); // even when the list is not loaded
-  await as('admin', (t) => ops.delAsset(t, c.id)); await expect(as('admin', (t) => ops.renumber(t, b.id, c.inv, 'y'))).rejects.toThrow('повторно'); expect((await add('store', 'Ноутбук', 1, 'Q'))[0]).toBe(`NT-NB-${Y}-0005`);
+  await as('admin', (t) => toTrash(t, 'assets', c.id, 'x')); await expect(as('admin', (t) => ops.renumber(t, b.id, c.inv, 'y'))).rejects.toThrow('повторно'); expect((await add('store', 'Ноутбук', 1, 'Q'))[0]).toBe(`NT-NB-${Y}-0005`);
 });
 test('старые номера переходят в новый формат все сразу: порядковый номер, история, акты и инвентаризация на месте', async () => {
   S.org.num = { ...NUM0, cat: false, digits: 4 }; await add('store', 'Ноутбук', 9); await add('store', 'Проектор', 4); const [a, b] = A(), was = a.inv; expect(was).toBe(`NT-${Y}-0001`);

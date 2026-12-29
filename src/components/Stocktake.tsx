@@ -10,6 +10,7 @@ import { Bar, Chips, Confirm, Drawer, Find, Inv, Loading, Menu } from './bits';
 import { openMove } from './MoveDialog';
 import { Scanner, signal, type Tone } from './Scanner';
 import { dictList } from '../lib/logic';
+import { Del } from './Del';
 import { sure } from './Sure';
 import { Paper, type PaperHandle } from './Paper';
 import { go } from './nav';
@@ -119,7 +120,7 @@ export function StocktakeOne({ id }: { id: string }) {
         <div><h1>Инвентаризация {c.no}</h1><p className={cx(note, 'mt-1')}>{scopeName(c.scope)}, {open ? 'начата ' + fd(c.from) : c.status === 'done' ? fd(c.from) + ' – ' + fd(c.to) : 'отменена ' + fd(c.to)}{c.name && ', ' + c.name}</p></div>
         <div className="flex flex-wrap items-center gap-2">{edit && <button type="button" className={btn.hot} onClick={() => setCam(true)}><ScanLine size={18} />Сканировать</button>}
         {boss && <><button type="button" disabled={waits || (s.left === s.all && !c.extra.length)} onClick={finish}>Закончить</button>
-          <Menu label="Ещё"><Confirm ask="Отменить инвентаризацию?" text="Отметки останутся в истории, акта не будет." ok="Отменить инвентаризацию" onConfirm={() => act((t) => finishCheck(t, id, 'cancelled'), 'Инвентаризация отменена')}>Отменить инвентаризацию</Confirm></Menu></>}</div>
+          <Menu label="Ещё"><Confirm ask="Отменить инвентаризацию?" text="Отметки останутся в истории, акта не будет." ok="Отменить инвентаризацию" onConfirm={() => act((t) => finishCheck(t, id, 'cancelled'), 'Инвентаризация отменена')}>Отменить инвентаризацию</Confirm></Menu></>}{!open && <Del col="checks" id={id} o={c} name={c.no} onDone={() => { location.hash = 'inventar'; }} />}</div>
       </div>
       {cam && edit && <ScanAll c={c} put={put} onClose={() => setCam(false)} />}
       <div className={cx(panel, 'mb-4')}><p className="mb-2 flex justify-between gap-4"><span className="font-medium">Проверено {s.all - s.left} из {s.all}</span><span className="text-mute">{s.bad ? 'расхождений: ' + s.bad : s.left ? 'осталось: ' + s.left : 'всё на месте'}</span></p>

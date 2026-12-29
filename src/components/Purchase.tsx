@@ -14,6 +14,7 @@ import { COND, type Offer, type Purchase as Pur, type Supplier } from '../lib/mo
 import { addDays, clone, fd, money, norm, today } from '../lib/util';
 import { Bar, L, Loading, LogList, Menu, PurTag, Star, StarNote, Tabs, tag, Way } from './bits';
 import { AddPhotos, PhotoRow } from './Photos';
+import { Del, mayDelete } from './Del';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { openLabels } from './Labels';
@@ -200,9 +201,9 @@ export function Purchase({ id }: { id: string }) {
     <>
       {back}
       <div className="mb-4 flex items-start justify-between gap-4"><div><div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h1>Закупка {p.no}</h1><PurTag st={p.status} /></div><p className="mt-1 text-mute">Заявка <a href={'#z-' + p.req}>{p.reqNo}</a> · {p.emp} · {p.dept} · {p.lines.map((l) => l.type.toLowerCase()).join(', ')}</p></div>
-        {buyer && (live || p.status === 'draft' || p.status === 'approval') && <Menu label="Другие действия">
+        {((buyer && (live || p.status === 'draft' || p.status === 'approval')) || mayDelete()) && <Menu label="Другие действия">{mayDelete() && <Del col="purchases" id={id} o={p} name={p.no + ', ' + p.emp} className="order-last text-bad" onDone={() => { location.hash = 'zakupki'; }}>Удалить закупку</Del>}{buyer && (live || p.status === 'draft' || p.status === 'approval') && <>
           {live && <button type="button" onClick={() => setMode('change')}><FileText size={16} />Изменились условия</button>}{p.status === 'ordered' && <button type="button" onClick={() => setMode('order')}><FileText size={16} />Изменить данные заказа</button>}
-          {p.status === 'approval' && <button type="button" onClick={() => sure({ title: 'Отозвать закупку с утверждения?', text: 'Она вернётся к вам, предложения снова можно будет менять.', rows: [['Закупка', p.no]], ok: 'Отозвать' }, () => act((t) => withdraw(t, id), 'Отозвано'))}><Undo2 size={16} />Отозвать с утверждения</button>}{p.status !== 'approval' && <button type="button" className="text-bad" onClick={() => sure({ title: 'Отменить закупку?', text: live ? 'Резерв в бюджете снимется, позиции вернутся в заявку.' : 'Позиции вернутся в заявку.', rows: [['Закупка', p.no], ['Для кого', p.emp + ', ' + p.dept]], why: 'Почему закупка отменяется', ok: 'Отменить закупку', bad: true }, (w) => act((t) => cancel(t, id, w), 'Закупка отменена'))}><X size={16} />Отменить закупку</button>}
+          {p.status === 'approval' && <button type="button" onClick={() => sure({ title: 'Отозвать закупку с утверждения?', text: 'Она вернётся к вам, предложения снова можно будет менять.', rows: [['Закупка', p.no]], ok: 'Отозвать' }, () => act((t) => withdraw(t, id), 'Отозвано'))}><Undo2 size={16} />Отозвать с утверждения</button>}{p.status !== 'approval' && <button type="button" className="text-bad" onClick={() => sure({ title: 'Отменить закупку?', text: live ? 'Резерв в бюджете снимется, позиции вернутся в заявку.' : 'Позиции вернутся в заявку.', rows: [['Закупка', p.no], ['Для кого', p.emp + ', ' + p.dept]], why: 'Почему закупка отменяется', ok: 'Отменить закупку', bad: true }, (w) => act((t) => cancel(t, id, w), 'Закупка отменена'))}><X size={16} />Отменить закупку</button>}</>}
         </Menu>}</div>
       {!dead && <Way label="Путь закупки" list={STEPS} at={AT[p.status]} end={p.status === 'received'} />}
       {!!p.recv?.assets?.some((i) => S.assets[i]) && <button type="button" className="mb-4" onClick={() => openLabels(p.recv!.assets!.map((i) => S.assets[i]?.inv).filter(Boolean))}><QrCode size={16} />Этикетки на полученное</button>}

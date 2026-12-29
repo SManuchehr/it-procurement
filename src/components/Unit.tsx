@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowLeft, ClipboardCheck, MapPin, QrCode, ScanLine, Wrench } from 'lucide-react';
 import { act, S } from '../lib/store';
 import { can, scope } from '../lib/roles';
+import { Del, mayDelete } from './Del';
 import { askRepair, BROKEN, CHECKED, closeRepair, faultsOf, PICS, setPlace } from '../lib/ops';
 import { catOf, findUnit } from '../lib/invno';
 import { mark, mayMark, scopeName } from '../lib/stocktake';
@@ -68,7 +69,7 @@ export function Unit({ code }: { code: string }) {
       <Pics a={a} className="mb-4" />
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <section className={panel}><h2 className="text-base">Перемещения</h2>{H.some((h) => !SERVICE.includes(h.a)) ? <Hist L={H.filter((h) => !SERVICE.includes(h.a))} /> : <p className="mt-2 text-mute">Перемещений не было.</p>}</section>
-        <section className={panel}><h2 className="text-base">Обслуживание</h2>{(() => { const L: Move[] = [...H.filter((h) => SERVICE.includes(h.a)), ...faultsOf(a.id).map((x) => ({ d: x.made.slice(0, 10), a: 'Заявка на ремонт', txt: x.txt + (x.res ? '. ' + x.res : ''), by: x.who }))].sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0)); return L.length ? <Hist L={L} /> : <p className="mt-2 text-mute">Ремонтов и проверок не было.</p>; })()}</section>
+        <section className={panel}><h2 className="text-base">Обслуживание</h2>{(() => { const L: Move[] = [...H.filter((h) => SERVICE.includes(h.a)), ...faultsOf(a.id).map((x) => ({ d: x.made.slice(0, 10), a: 'Заявка на ремонт', txt: x.txt + (x.res ? '. ' + x.res : ''), by: x.who }))].sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0)); return L.length ? <Hist L={L} /> : <p className="mt-2 text-mute">Ремонтов и проверок не было.</p>; })()}{mayDelete() && faultsOf(a.id).filter((x) => x.status !== 'new').map((x) => <p key={x.id} className="mt-2 flex items-center justify-between gap-2"><span className={cx(note, 'truncate')}>Заявка на ремонт {fd(x.made.slice(0, 10))}: {x.txt}</span><Del icon col="repairs" id={x.id} o={x} name={x.inv + ', ' + x.txt} /></p>)}</section>
       </div>
     </div>
   );

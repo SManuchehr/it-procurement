@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { Camera } from 'lucide-react';
 import { act } from '../lib/store';
 import { can } from '../lib/roles';
-import { addPics, dropPic, MAXPICS } from '../lib/ops';
+import { addPics, MAXPICS } from '../lib/ops';
+import { dropPic } from '../lib/trash';
 import { OFF, type Asset, type Pic } from '../lib/model';
 import type { Photo } from '../lib/files';
 import { fd } from '../lib/util';
 import { AddPhotos, PhotoRow } from './Photos';
 import { typed } from './bits';
-import { sure } from './Sure';
+import { askDelete, mayDelete } from './Del';
 import { btn, cx, lbl, note, panel } from '../ui';
 
 const mayShoot = () => can('stock') || can('prep') || can('repair');
@@ -21,7 +22,7 @@ export function Pics({ a, className }: { a: Asset; className?: string }) {
   const G: Pic[][] = []; for (const p of P.slice().reverse()) { const g = G[G.length - 1], z = g?.[0]; if (z && z.d === p.d && z.by === p.by && z.txt === p.txt) g.push(p); else G.push([p]); }
   const close = () => { setOn(false); setL([]); setTxt(''); typed.on = false; };
   const save = async () => { setBusy(true); const r = await act(async (t) => { await addPics(t, a.id, L, txt); return true; }, 'Фото сохранены'); setBusy(false); if (r) close(); };
-  const drop = (p: Pic) => sure({ title: 'Удалить фото?', text: 'Вернуть его будет нельзя. В истории останется отметка об удалении.', bad: true, rows: [['Оборудование', a.inv], ['Снято', [fd(p.d), p.by].filter(Boolean).join(', ')]], ok: 'Удалить' }, () => act(async (t) => { await dropPic(t, a.id, p.id); return true; }, 'Фото удалено'));
+  const drop = (p: Pic) => askDelete({ title: 'Удалить фото?', name: a.inv + ', снято ' + [fd(p.d), p.by].filter(Boolean).join(', '), run: (t, why) => dropPic(t, a.id, p.id, why) });
   return (
     <section className={cx(panel, className)}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base">Фото состояния</h2>{ed && !on && P.length < MAXPICS && <button type="button" onClick={() => setOn(true)}><Camera size={16} />Добавить фото</button>}</div>
@@ -31,7 +32,7 @@ export function Pics({ a, className }: { a: Asset; className?: string }) {
         <div className="flex flex-wrap gap-2"><button type="submit" className={btn.hot} disabled={busy || !L.length}>Сохранить фото</button><button type="button" disabled={busy} onClick={close}>Отмена</button></div>
       </form>}
       {!P.length && !on && <p className="mt-2 text-mute">Фото пока нет.</p>}
-      {(all ? G : G.slice(0, 1)).map((g) => <PhotoRow key={g[0].id} ids={g.map((p) => p.id)} alt="Фото состояния" title={<span className={cx(note, 'font-normal wrap-anywhere')}>{[fd(g[0].d), g[0].by, g[0].txt].filter(Boolean).join(' · ')}</span>} onDrop={ed ? (id) => drop(g.find((p) => p.id === id)!) : undefined} />)}
+      {(all ? G : G.slice(0, 1)).map((g) => <PhotoRow key={g[0].id} ids={g.map((p) => p.id)} alt="Фото состояния" title={<span className={cx(note, 'font-normal wrap-anywhere')}>{[fd(g[0].d), g[0].by, g[0].txt].filter(Boolean).join(' · ')}</span>} onDrop={ed && mayDelete() ? (id) => drop(g.find((p) => p.id === id)!) : undefined} />)}
       {G.length > 1 && <button type="button" className={cx(btn.link, 'mt-3')} aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Скрыть прежние' : 'Показать прежние (' + (P.length - G[0].length) + ')'}</button>}
     </section>
   );

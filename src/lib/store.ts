@@ -2,8 +2,8 @@
 // State is one mutable object; every change calls emit() so React re-renders. It changes only when the server has confirmed.
 import { useSyncExternalStore } from 'react';
 import { clone } from './util';
-import { decode, memoryDb, runOp, Stop, T, type Db, type Doc } from './db';
-import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Ledger, type Org, type Person, type Purchase, type Rate, type Repair, type Req, type Supplier, type Tpl } from './model';
+import { decode, logLine, memoryDb, runOp, Stop, T, type Db, type Doc } from './db';
+import { DICT0, ORG0, type Asset, type Budget, type Dict, type Journal, type Ledger, type Org, type Person, type Purchase, type Rate, type Repair, type Req, type Supplier, type Tpl, type Trashed } from './model';
 import type { Grade } from './grades';
 import type { Check } from './stocktake';
 import type { Tg, TgState } from './tg';
@@ -19,7 +19,7 @@ export interface Account { email: string; name: string; role: string; dept?: str
 
 const EMPTY = () => ({
   reqs: {} as Record<string, Req>, assets: {} as Record<string, Asset>, staff: {} as Record<string, Person>, tpl: {} as Record<string, Tpl>,
-  purs: {} as Record<string, Purchase>, buds: {} as Record<string, Budget>, ledger: {} as Record<string, Ledger>, sups: {} as Record<string, Supplier>, rates: {} as Record<string, Rate>, journal: {} as Record<string, Journal>, rights: {} as Record<string, RoleDef>, checks: {} as Record<string, Check>, repairs: {} as Record<string, Repair>,
+  purs: {} as Record<string, Purchase>, buds: {} as Record<string, Budget>, ledger: {} as Record<string, Ledger>, sups: {} as Record<string, Supplier>, rates: {} as Record<string, Rate>, journal: {} as Record<string, Journal>, rights: {} as Record<string, RoleDef>, checks: {} as Record<string, Check>, repairs: {} as Record<string, Repair>, trash: {} as Record<string, Trashed>,
 });
 export const S = {
   org: clone(ORG0) as Org, dict: clone(DICT0) as Dict, grades: [] as Grade[],
@@ -81,7 +81,12 @@ export async function act<R>(f: (t: T) => Promise<R>, msg?: string | ((r: R) => 
     const r = await runOp(db, f), m = typeof msg === 'function' ? msg(r) : msg;
     if (m) toast(m);
     return (r === undefined ? (true as R) : r);
-  } catch (e) { toast(whyNot(e), 8000); return undefined; }
+  } catch (e: any) {
+    toast(whyNot(e), 8000);
+    // A refusal of the server is worth a line in the log; a form filled in wrongly is not.
+    if (!(e instanceof Stop) && e?.tried) logLine(db, { act: e.tried.act, txt: e.tried.txt, kind: e.tried.kind || 'update', why: e.tried.why || '', mods: e.tried.mod ? [e.tried.mod] : [], res: 'err', err: whyNot(e).slice(0, 300) }).catch(() => { /* no connection: nothing to write with */ });
+    return undefined;
+  }
   finally { S.pending--; emit(); }
 }
 
@@ -90,11 +95,10 @@ export const saveSetting = (id: 'org' | 'dicts' | 'grades', v: Doc, msg?: string
 /** Change one reference list, starting from what is in the database now. */
 export const changeDict = (k: string, f: (L: string[]) => string[], msg?: string) => act(async (t) => { const x = (await t.get('settings', 'dicts')) || clone(DICT0); x[k] = f(x[k] || (DICT0[k] || []).slice()); t.put('settings', 'dicts', x); }, msg);
 export const saveTpl = (o: Tpl, msg: string) => act(async (t) => { t.put('settings/org/templates', o.id, o); }, msg);
-export const delTpl = (id: string, msg: string) => act(async (t) => { t.del('settings/org/templates', id); }, msg);
 
 /* ---------- filling the state ---------- */
 /** Collections and the part of the state they fill. */
-export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights'], ['checks', 'checks'], ['repairs', 'repairs']];
+export const PARTS: [string, keyof ReturnType<typeof EMPTY>][] = [['requests', 'reqs'], ['assets', 'assets'], ['staff', 'staff'], ['settings/org/templates', 'tpl'], ['purchases', 'purs'], ['budgets', 'buds'], ['ledger', 'ledger'], ['suppliers', 'sups'], ['rates', 'rates'], ['journal', 'journal'], ['rights', 'rights'], ['checks', 'checks'], ['repairs', 'repairs'], ['trash', 'trash']];
 /** Raw records as they came, kept to convert old ones once everything has arrived. */
 export const rawReqs: { requests: Record<string, Doc>; assets: Record<string, Doc> } = { requests: {}, assets: {} };
 /** Cards that still carry the price inside, from before version 4.7. */
@@ -136,7 +140,7 @@ export function openLocal() {
 }
 export function attachMemory(docs: Map<string, Doc>, save?: () => void) {
   const refill = () => {
-    for (const [c] of PARTS) fill(c, [...docs].filter(([k]) => k.startsWith(c + '/') && !k.slice(c.length + 1).includes('/')).map(([k, v]) => [k.slice(c.length + 1), v]));
+    for (const [c] of PARTS) fill(c, [...docs].filter(([k]) => k.startsWith(c + '/') && !k.slice(c.length + 1).includes('/') && (c !== 'trash' || !S.me || S.me.role === 'admin')).map(([k, v]) => [k.slice(c.length + 1), v]));
     fill('prices', S.me && !roleCan(S.me.role, 'commerce') ? [] : [...docs].filter(([k]) => k.startsWith('prices/')).map(([k, v]) => [k.slice(7), v]));
     for (const i of ['org', 'dicts', 'grades']) fillSetting(i, docs.get('settings/' + i));
     // Trying out a role: show what the server would give it.
@@ -158,4 +162,7 @@ export let listDocs: (col: string, field?: string, value?: string) => Promise<Do
 export function attachShared(x: Db, read: typeof readDoc, list: typeof listDocs) { db = x; shared = true; readDoc = read; listDocs = list; Object.assign(S, EMPTY(), { prices: {} }); }
 /** One transaction without messages, for long jobs that report by themselves. */
 export const runNow = <R>(f: (t: T) => Promise<R>) => runOp(db!, f);
+/** Lines of the log older than the given moment, newest first. */
+export let olderJournal: (before: string) => Promise<Doc[]> = async () => [];
+export const setOlder = (f: typeof olderJournal) => { olderJournal = f; };
 export const useDb = (x: Db, list = listDocs) => { db = x; listDocs = list; };

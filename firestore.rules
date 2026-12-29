@@ -24,16 +24,24 @@ service cloud.firestore {
     function acts() { return get(/databases/$(database)/documents/rights/$(me().role)).data.acts; }
     function may(a, L) { return signed() && (me().role == 'admin' || (custom() ? a in acts() : me().role in L)); }
 
+    // Любое из прав As одной проверкой: на запрос даётся не больше 1000 выражений.
+    function any(As, L) { return signed() && (me().role == 'admin' || (custom() ? acts().hasAny(As) : me().role in L)); }
+
     function staff() { return may('all', ['sysadmin', 'editor', 'it', 'store', 'fin', 'buyer', 'viewer', 'hr']); }
     function process() { return may('req.process', ['sysadmin', 'editor']); }
     function creates() { return may('req.create', ['sysadmin', 'editor', 'head']); }
     // HR: только заявка, созданная из данных о новом сотруднике.
     function hiring() { return may('hire', ['sysadmin', 'hr']); }
-    function removes() { return may('req.delete', ['sysadmin']); }
+    // Удаление — только суперадминистратор и только в корзину: в той же операции в trash появляется точная копия записи,
+    // с причиной и строкой журнала. k — «раздел~ID».
+    function bin(k) { return getAfter(/databases/$(database)/documents/trash/$(k)).data; }
+    function binned(k) { return boss() && copied(bin(k)); }
+    function copied(b) { return b.doc == O() && b.by == email() && b.why is string && b.why != '' && logged(b.op); }
+    function logged(op) { return !exists(/databases/$(database)/documents/journal/$(op)) && existsAfter(/databases/$(database)/documents/journal/$(op)); }
     function reserving() { return may('reserve', ['sysadmin', 'editor']); }
     function stock() { return may('stock', ['sysadmin', 'editor', 'store']); }
     function issuing() { return may('issue', ['sysadmin', 'editor', 'store']); }
-    function hands() { return may('prep', ['sysadmin', 'editor', 'it']) || may('repair', ['sysadmin', 'editor', 'store', 'it']); }
+    function hands() { return any(['prep', 'repair'], ['sysadmin', 'editor', 'store', 'it']); }
     function buying() { return may('buy', ['sysadmin', 'editor', 'buyer']); }
     function commerce() { return may('commerce', ['sysadmin', 'editor', 'buyer', 'store', 'fin', 'viewer']); }
     function finance() { return may('approve', ['fin']); }
@@ -44,7 +52,7 @@ service cloud.firestore {
     function anyRole() { return signed() && (me().role in ['admin', 'sysadmin', 'head', 'editor', 'it', 'store', 'fin', 'buyer', 'emp', 'viewer', 'hr'] || custom()); }
     // Меняет хоть что-то, а не только смотрит.
     function writer() { return signed() && (me().role == 'admin' || (custom()
-      ? acts().hasAny(['req.create', 'hire', 'req.process', 'exc', 'req.delete', 'reserve', 'prep', 'issue', 'stock', 'repair', 'buy', 'suppliers', 'approve', 'budget', 'staff', 'grades', 'dicts', 'settings', 'access'])
+      ? acts().hasAny(['req.create', 'hire', 'req.process', 'exc', 'reserve', 'prep', 'issue', 'stock', 'repair', 'buy', 'suppliers', 'approve', 'budget', 'staff', 'grades', 'dicts', 'settings', 'access'])
       : me().role in ['sysadmin', 'head', 'editor', 'it', 'store', 'fin', 'buyer', 'hr'])); }
     function inDept(d) { return may('dept', ['head']) && me().get('dept', '') != '' && d == me().dept; }
     function myDept() { return inDept(resource.data.dept); }
@@ -96,13 +104,14 @@ service cloud.firestore {
       allow read: if known() && (id == email() || access());
       allow create: if id != email() && (boss() || (access() && !strong(N().role)));
       allow update: if id != email() && (boss() || (access() && !strong(N().role) && !strong(O().role)));
-      allow delete: if id != email() && (boss() || (access() && !strong(O().role)));
+      // Закрыть доступ можно, очистив роль; саму запись удаляет суперадминистратор.
+      allow delete: if id != email() && binned('roles~' + id);
     }
     // Роли и права меняет только суперадминистратор; восстановление базы никому другому не передаётся.
     match /rights/{id} {
       allow read: if anyRole();
       allow create, update: if boss() && mine() && id != 'admin' && N().name is string && N().name != '' && N().acts is list && !('restore' in N().acts);
-      allow delete: if boss() && id != 'admin';
+      allow delete: if id != 'admin' && binned('rights~' + id);
     }
 
     match /requests/{id} {
@@ -123,11 +132,12 @@ service cloud.firestore {
         || boss()
         || (process() && 'status' in O())
         || (O().status in ['В работе', 'В эксплуатации'] && keeps('dept') && keeps('empMail')
-            && ((keeps('status') && (hands() || buying() || finance() || reserving() || may('exc', ['sysadmin'])))
-              || ((keeps('status') || N().status in ['В эксплуатации', 'Закрыта']) && (stock() || issuing()))))
+            && ((keeps('status') && any(['prep', 'repair', 'buy', 'approve', 'reserve', 'exc'], ['sysadmin', 'editor', 'it', 'store', 'buyer', 'fin']))
+              || ((keeps('status') || N().status in ['В эксплуатации', 'Закрыта']) && any(['stock', 'issue'], ['sysadmin', 'editor', 'store']))))
         || ((creates() || (hiring() && O().get('src', '') == 'hr' && keeps('src'))) && O().status in ['На проверке', 'На доработке'] && N().status in ['На проверке', 'Отозвана']
             && (staff() ? O().creator == email() : (inDept(O().dept) && N().dept == O().dept))));
-      allow delete: if removes();
+      // Заявку, по которой техника зарезервирована или выдана, удалить нельзя.
+      allow delete: if binned('requests~' + id) && !O().json.matches('(?s).*"st":"(Зарезервировано|Готово к выдаче|Выдано)".*');
     }
 
     // Цена хранится отдельно, в prices: внутри карточки её прочитал бы каждый, кто видит карточку. В старой карточке она может остаться до переноса.
@@ -147,17 +157,17 @@ service cloud.firestore {
           || (reserving() && keeps('holder') && O().status in ['Свободно', 'Зарезервировано'] && N().status in ['Свободно', 'Зарезервировано'])
           || (hands() && keeps('res') && keeps('holder') && N().status in ['Свободно', 'Неисправно', 'В ремонте', 'В эксплуатации', 'Выдано', 'Зарезервировано']
             && (keeps('status') || O().status in ['Свободно', 'Неисправно', 'В ремонте'])));
-      allow delete: if removes() && O().get('status', 'Свободно') == 'Свободно';
+      allow delete: if binned('assets~' + id) && O().get('status', 'Свободно') in ['Свободно', 'Списано'] && O().get('res', '') == '';
     }
 
     match /prices/{id} {
       allow read: if commerce();
       allow create, update: if mine() && journaled() && commerce() && stock();
-      allow delete: if removes();
+      allow delete: if boss() && bin('assets~' + id).price == O();
     }
 
     // Номера, занятые навсегда: прежние, назначенные вручную и номера удалённых карточек.
-    match /inv/{id} { allow read: if staff(); allow create: if mine() && N().inv == id && (setup() || removes()); }
+    match /inv/{id} { allow read: if staff(); allow create: if mine() && N().inv == id && setup(); }
 
     // Заявка на ремонт: сотрудник по своему оборудованию, остальные по тому, что видят. Закрывает тот, кто ведёт ремонт.
     match /repairs/{id} {
@@ -166,6 +176,7 @@ service cloud.firestore {
       allow create: if (mine() && N().status == 'new' && N().mail == email() && N().txt is string && N().txt.size() > 0 && N().txt.size() <= 500
           && (staff() || own(unit().hmail) || inDept(unit().dept))) || (boss() && N().restored == true);
       allow update: if mine() && O().status == 'new' && N().status == 'done' && keeps('asset') && keeps('txt') && keeps('mail') && keeps('made') && (hands() || stock());
+      allow delete: if binned('repairs~' + id) && O().status != 'new';
     }
 
     // Инвентаризация: отметки ставит склад и IT, начинает и заканчивает склад. Законченную изменить и удалить нельзя.
@@ -174,37 +185,62 @@ service cloud.firestore {
       allow create: if mine() && ((stock() && N().rev == 1 && N().status == 'open') || (boss() && N().restored == true));
       allow update: if mine() && next() && O().status == 'open' && keeps('no') && keeps('year') && keeps('scope') && keeps('from') && keeps('name')
         && (stock() ? N().status in ['open', 'done', 'cancelled'] : (hands() && N().status == 'open'));
+      allow delete: if binned('checks~' + id) && O().status != 'open';
     }
 
     match /staff/{id} {
       allow read: if staff() || myDept();
       allow create: if (people() || hiring()) && mine();
       allow update: if (people() || hiring()) && mine() && next();
-      allow delete: if people();
+      allow delete: if binned('staff~' + id);
     }
 
     match /settings/{id} {
       allow read: if anyRole();
-      allow write: if boss() || (id != 'state' && setup())
-        || (id == 'dicts' && may('dicts', ['sysadmin', 'editor', 'buyer', 'store', 'hr'])) || (id == 'grades' && may('grades', ['sysadmin', 'editor']));
+      allow create, update: if boss() || (id == 'dicts' ? (words() && (setup() || may('dicts', ['editor', 'buyer', 'store', 'hr'])))
+        : id == 'grades' ? (steps() && (setup() || may('grades', ['editor']))) : (id != 'state' && setup()));
+      // Убрать значение из справочника или грейд может только суперадминистратор. Остальные добавляют и переименовывают по одному.
+      function L(d, k) { return d.lists.get(k, []); }
+      function kept(k) { return L(N(), k).size() >= L(O(), k).size() && L(O(), k).toSet().difference(L(N(), k).toSet()).size() <= 1; }
+      function words() { return N().lists is map && (resource == null || !('lists' in O())
+        || (kept('types') && kept('vendors') && kept('depts') && kept('dirs') && kept('positions') && kept('needs') && kept('locs') && kept('suppliers'))); }
+      function steps() { return N().by_ is map && (resource == null || !('by_' in O()) || N().by_.keys().hasAll(O().by_.keys())); }
     }
-    match /settings/org/templates/{id} { allow read: if anyRole(); allow write: if setup(); }
+    match /settings/org/templates/{id} { allow read: if anyRole(); allow create, update: if setup(); allow delete: if binned('tpl~' + id); }
 
-    match /suppliers/{id} { allow read: if commerce(); allow create, update: if may('suppliers', ['sysadmin', 'editor', 'buyer']) && mine(); allow delete: if removes(); }
-    match /rates/{id} { allow read: if commerce(); allow create: if (buying() || finance()) && mine() && N().rate > 0; }
+    // Корзина. Читает, восстанавливает и удаляет окончательно только суперадминистратор.
+    match /trash/{id} {
+      function path(c) { return c == 'tpl' ? /databases/$(database)/documents/settings/org/templates/$(O().key) : /databases/$(database)/documents/$(c)/$(O().key); }
+      function shaped() { return id == N().col + '~' + N().key && N().why is string && N().why != '' && N().what is string && N().name is string; }
+      // Технику, которую выдавали, покупали или списали, закупки, бюджеты и законченные инвентаризации окончательно удалить нельзя.
+      function trace(c, d) { return c in ['purchases', 'budgets'] || (c == 'checks' && d.status == 'done')
+        || (c == 'assets' && d.json.matches('(?s).*("emp":"[^"]|"pur":"[^"]|"a":"Списание").*')) || (c == 'requests' && d.json.matches('(?s).*"asset":"[^"].*')); }
+      allow read: if boss();
+      allow create: if boss() && mine() && shaped() && ((N().doc is map && logged(N().op)) || N().get('restored', false) == true);
+      allow update: if boss() && mine() && logged(N().op) && shaped() && ('purged' in O()
+        // Удалили запись, которую удаляли раньше и вернули из копии, либо удаляем окончательно: содержимое уходит, отметка остаётся.
+        ? N().doc is map && !('purged' in N())
+        : (N().purged is string && N().purgeWhy is string && N().purgeWhy != '' && !('doc' in N()) && !('price' in N())
+          && N().diff(O()).affectedKeys().hasOnly(['doc', 'price', 'links', 'purged', 'purgedBy', 'purgeWhy', 'op', 'by', 'at']) && !trace(O().col, O().doc)));
+      // Строка уходит из корзины, только когда запись вернулась на место.
+      allow delete: if boss() && !('purged' in O()) && (O().col in ['word', 'grade', 'pic'] || existsAfter(path(O().col)));
+    }
+
+    match /suppliers/{id} { allow read: if commerce(); allow create, update: if may('suppliers', ['sysadmin', 'editor', 'buyer']) && mine(); allow delete: if binned('suppliers~' + id); }
+    match /rates/{id} { allow read: if commerce(); allow create: if (buying() || finance()) && mine() && N().rate > 0; allow delete: if binned('rates~' + id); }
     match /files/{id} {
       // Предложения прикладывает закупка, фото при приёмке — склад. Фото состояния техники (ref «a-…») видит весь персонал,
-      // добавляют и убирают склад и IT. Файлы закупок изменить и удалить нельзя.
+      // добавляют склад и IT; из базы оно уходит, когда суперадминистратор удаляет его из корзины. Файлы закупок изменить и удалить нельзя.
       function unitPic(d) { return d.get('ref', '').matches('a-.*'); }
       function parent() { return get(/databases/$(database)/documents/files/$(id)).data; }
       function parentAfter() { return getAfter(/databases/$(database)/documents/files/$(id)).data; }
       allow read: if commerce() || (unitPic(O()) && staff());
       allow create: if (buying() || stock() || (unitPic(N()) && hands())) && mine();
-      allow delete: if unitPic(O()) && (stock() || hands() || removes());
+      allow delete: if boss() && unitPic(O());
       match /parts/{n} {
         allow read: if commerce() || (staff() && unitPic(parent()));
         allow create: if buying() || stock() || (hands() && unitPic(parentAfter()));
-        allow delete: if (stock() || hands() || removes()) && unitPic(parent());
+        allow delete: if boss() && unitPic(parent());
       }
     }
     match /docs/{id} { allow read: if commerce(); allow create: if (staff() || may('dept', ['head'])) && writer() && mine(); }
@@ -215,16 +251,18 @@ service cloud.firestore {
       allow update: if writer() && N().n > O().n && N().n <= O().n + 200;
     }
 
-    // Журналы только пополняются: исправить или удалить запись нельзя никому.
+    // Журналы только пополняются: исправить или удалить запись нельзя никому, и суперадминистратору тоже. Почту, роль и время проверяет сервер.
     match /journal/{id} {
       allow read: if may('journal', ['sysadmin', 'editor', 'fin', 'viewer']);
-      allow create: if (writer() && mine() && N().ts == request.time) || (boss() && N().restored == true);
+      allow create: if (anyRole() && mine() && N().ts == request.time && N().get('role', me().role) == me().role) || (boss() && N().restored == true);
     }
     match /archive/{id} { allow read: if access(); allow create: if boss(); }
 
     match /ledger/{id} {
       allow read: if commerce();
-      allow create: if (commerce() && mine() && N().ts == request.time
+      // Номер операции «БО-год-порядковый» взят из счётчика этой же операцией, поэтому не повторится.
+      function numb(p) { return p.size() == 3 && drawn(/databases/$(database)/documents/counters/$('bud-' + p[1]), int(p[2])); }
+      allow create: if (commerce() && mine() && N().ts == request.time && numb(N().no.split('-'))
           && getAfter(/databases/$(database)/documents/budgets/$(N().budget)).data.last == id)
         || (hasRole(['admin']) && N().restored == true);
     }
@@ -235,7 +273,8 @@ service cloud.firestore {
       function newOp(o) { return o.budget == id && !exists(/databases/$(database)/documents/ledger/$(N().last)); }
       function was(o) { return get(/databases/$(database)/documents/purchases/$(o.pur)).data; }
       function now(o) { return getAfter(/databases/$(database)/documents/purchases/$(o.pur)).data; }
-      function sums(o) { return N().total == O().total + o.dTotal && N().reserved == O().reserved + o.dRes && N().spent == O().spent + o.dSpent; }
+      function sums(o) { return N().total == O().total + o.dTotal && N().reserved == O().reserved + o.dRes && N().spent == O().spent + o.dSpent
+        && o.was == O().total && o.wasRes == O().reserved && o.wasSpent == O().spent; }
       // Категории: меняется только категория операции, и ровно на сумму операции.
       function cat(o, k, a, b) {
         return k in a && b.diff(a).affectedKeys().hasOnly([k])
@@ -258,15 +297,26 @@ service cloud.firestore {
         && o.dRes == -w.sumB && (buying() || finance()); }
       // Пересмотр: в истории остаются прежняя сумма и причина.
       function manage(o) { return o.dRes == 0 && o.dSpent == 0 && N().total >= 0 && keeps('cur') && keeps('year')
-        && (o.dTotal == 0 || (o.was == O().total && o.txt != '')) && budgeter(); }
+        && (o.dTotal == 0 || o.txt != '') && budgeter(); }
+      function entry(k) { return getAfter(/databases/$(database)/documents/ledger/$(k)).data; }
+      // Перенос между бюджетами: вторая половина в той же операции и на ту же сумму.
+      function half(o, p) { return p.pair == N().last && p.budget != id && p.dTotal == -o.dTotal && p.cur == o.cur; }
+      // Корректировка расхода: план и резерв не трогает, причина обязательна.
+      function spentFix(o) { return o.dSpent != 0 && o.dRes == 0 && o.txt != '' && N().spent >= 0 && moneyOnly(o) && budgeter(); }
+      // Сторно: ровно обратные суммы, номер записи следует из исходной, поэтому второй раз не пройдёт.
+      function back(o, w) { return N().last == 's-' + o.of && w.budget == id && w.kind in ['fund', 'move', 'transfer', 'fix'] && o.txt != ''
+        && o.dTotal == -w.dTotal && o.dSpent == -w.dSpent && o.dRes == 0 && N().total >= 0 && N().spent >= 0 && keeps('cur') && keeps('year') && budgeter(); }
       function change(o) { return newOp(o) && sums(o) && (o.kind == 'reserve' ? reserve(o) : o.kind == 'spend' ? spend(o, was(o), now(o))
-        : o.kind == 'release' ? release(o, was(o), now(o)) : (o.kind in ['fund', 'move', 'edit'] && manage(o))); }
+        : o.kind == 'release' ? release(o, was(o), now(o)) : o.kind == 'transfer' ? (manage(o) && half(o, entry(o.pair))) : o.kind == 'fix' ? spentFix(o)
+        : o.kind == 'storno' ? back(o, entry(o.of)) : (o.kind in ['fund', 'move', 'edit'] && manage(o))); }
       function open(o) { return newOp(o) && (o.kind == 'reserve' ? first(o)
         : (o.kind == 'open' && N().spent == 0 && N().reserved == 0 && N().total >= 0 && o.dTotal == N().total && budgeter())); }
 
       allow read: if commerce();
       allow create: if mine() && (open(op()) || (boss() && N().restored == true));
       allow update: if mine() && next() && change(op());
+      // Бюджет, по которому были деньги, не удаляют, а закрывают. Операции остаются в ledger в любом случае.
+      allow delete: if binned('budgets~' + id) && O().reserved == 0 && O().spent == 0;
     }
 
     match /purchases/{id} {
@@ -296,6 +346,7 @@ service cloud.firestore {
       allow read: if commerce();
       allow create: if mine() && ((N().status == 'draft' && N().rev == 1 && noMoney() && buying()) || (boss() && N().restored == true));
       allow update: if mine() && next() && step(O().status, N().status);
+      allow delete: if binned('purchases~' + id) && O().status in ['cancelled', 'rejected'];
     }
   }
 }

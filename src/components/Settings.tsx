@@ -1,7 +1,7 @@
 // Settings: access list (admins), organisation details, Word templates, backup and sample data.
 import { useEffect, useState } from 'react';
 import { Upload } from 'lucide-react';
-import { delTpl, S, saveSetting, saveTpl, toast } from '../lib/store';
+import { S, saveSetting, saveTpl, toast } from '../lib/store';
 import { download } from '../lib/docs';
 import { b64ToBuf, bufToB64, compile, DOCX, starterDocx, tplErr, TPLDOCS, TPLKEYS } from '../lib/templates';
 import { clone, fd, safeName, today } from '../lib/util';
@@ -9,8 +9,9 @@ import { VERSION } from '../version';
 import type { Org } from '../lib/model';
 import { can } from '../lib/roles';
 import { CURS } from '../lib/money';
-import { Confirm, tag } from './bits';
-import { Access, Copies, Journal, Rights, startTab } from './Admin';
+import { tag } from './bits';
+import { Del } from './Del';
+import { Access, Copies, Rights, startTab } from './Admin';
 import { ActiveDirectory } from './ActiveDirectory';
 import { TelegramSettings } from './Telegram';
 import { Numbers } from './Numbers';
@@ -28,8 +29,8 @@ function uploadTpl(id: string, f: File) {
   }).catch(() => toast('Не удалось прочитать файл'));
 }
 
-type Tab = 'org' | 'num' | 'acc' | 'ad' | 'rights' | 'tg' | 'tpl' | 'copy' | 'log';
-const TABS: [Tab, string, () => boolean][] = [['org', 'Организация', () => true], ['num', 'Номера и QR', () => can('settings')], ['acc', 'Доступ', () => can('access')], ['rights', 'Роли и права', () => true], ['ad', 'Active Directory / LDAP', () => can('access')], ['tg', 'Telegram', () => true], ['tpl', 'Шаблоны документов', () => true], ['copy', 'Резервная копия', () => can('access')], ['log', 'Журнал', () => can('journal')]];
+type Tab = 'org' | 'num' | 'acc' | 'ad' | 'rights' | 'tg' | 'tpl' | 'copy';
+const TABS: [Tab, string, () => boolean][] = [['org', 'Организация', () => true], ['num', 'Номера и QR', () => can('settings')], ['acc', 'Доступ', () => can('access')], ['rights', 'Роли и права', () => true], ['ad', 'Active Directory / LDAP', () => can('access')], ['tg', 'Telegram', () => true], ['tpl', 'Шаблоны документов', () => true], ['copy', 'Резервная копия', () => can('access')]];
 let savedTab: Tab = 'org';
 
 export function Settings() {
@@ -48,7 +49,7 @@ export function Settings() {
       <nav className="flex gap-1 max-lg:flex-wrap lg:sticky lg:top-4 lg:flex-col" aria-label="Разделы настроек">{list.map(([k, l]) => <button key={k} type="button" aria-current={k === tab ? 'page' : undefined} className={cx('justify-start border-transparent px-3 text-left', k === tab ? 'bg-sel text-accink hover:bg-sel' : 'bg-transparent font-normal hover:bg-rule/50')} onClick={() => setTab(k)}>{l}</button>)}</nav>
       <div className="max-w-[980px]">
       {!adm && (tab === 'org' || tab === 'tpl') && <p className="mb-3 rounded-lg bg-waitbg px-4 py-2.5">Менять эти настройки может только администратор.</p>}
-      {tab === 'acc' ? <Access /> : tab === 'num' ? <Numbers /> : tab === 'rights' ? <Rights /> : tab === 'ad' ? <ActiveDirectory /> : tab === 'tg' ? <TelegramSettings /> : tab === 'copy' ? <Copies /> : tab === 'log' ? <Journal /> : null}
+      {tab === 'acc' ? <Access /> : tab === 'num' ? <Numbers /> : tab === 'rights' ? <Rights /> : tab === 'ad' ? <ActiveDirectory /> : tab === 'tg' ? <TelegramSettings /> : tab === 'copy' ? <Copies /> : null}
       {tab === 'org' && <form className={panel} onSubmit={async (e) => { e.preventDefault(); const v = Object.assign(clone(S.org), Object.fromEntries(Object.entries(o).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]))); if ((await saveSetting('org', v, 'Настройки сохранены')) !== undefined) leave.dirty = false; }}>
         <h2>Организация</h2>
         <p className={cx(note, 'mt-1 mb-4')}>Эти данные подставляются в шапку и подписи всех документов.</p>
@@ -77,7 +78,7 @@ export function Settings() {
                         {adm && <label className={fileBtn}><Upload size={16} />Загрузить .docx<input type="file" accept={'.docx,' + DOCX} hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadTpl(z.id, f); }} /></label>}
                         {t && <>
                           <button type="button" onClick={() => download(t.name, new Blob([b64ToBuf(t.b64)], { type: DOCX }), DOCX)}>Скачать</button>
-                          {adm && <Confirm className={btn.warn} ask="Удалить свой шаблон?" text="Документ будет создаваться по стандартному шаблону." ok="Удалить шаблон" onConfirm={() => delTpl(z.id, 'Шаблон удалён, будет использоваться стандартный')}>Удалить</Confirm>}
+                          <Del col="tpl" id={z.id} o={t} name={z.t + ', ' + t.name} text="Документ будет создаваться по стандартному шаблону. Свой шаблон уйдёт в корзину, его можно вернуть." />
                         </>}
                       </span>
                     </td>

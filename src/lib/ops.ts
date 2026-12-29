@@ -6,7 +6,7 @@ import { aName, BAD, FIX, FREE, ISSUE, MOVES, OFF, OUT, RES, USE, type Asset, ty
 import { fit, gradeOf } from './grades';
 import { INVRE, numText, RENUM, seqOf, topSeq } from './invno';
 import { roleCan } from './roles';
-import { dropPhoto, MAXPHOTO, putPhoto, unitRef, type Photo } from './photo';
+import { MAXPHOTO, putPhoto, unitRef, type Photo } from './photo';
 
 export const rno = (r: { year: number; no: number }) => r.year + '-' + String(r.no).padStart(3, '0');
 /** Every action on a request says what it did. Whoever acts takes the request over, so HR no longer corrects it from the table. */
@@ -81,7 +81,7 @@ export async function decideReq(t: T, id: string, to: 'На доработке' 
   r.status = to; r.note = why.trim();
   if (to !== 'На проверке') { r.lines = []; r.exc = ''; }
   say(t, r, { 'На доработке': 'Возвращена на доработку', 'Отклонена': 'Отклонена', 'Отозвана': 'Отозвана автором', 'На проверке': 'Снова открыта' }[to] + (why.trim() ? ': ' + why.trim() : ''));
-  t.put('requests', id, r); t.note('Заявка', rno(r) + ': ' + to.toLowerCase(), id);
+  t.put('requests', id, r); t.note('Заявка', rno(r) + ': ' + to.toLowerCase(), id, { why: why.trim(), ...(to === 'Отклонена' ? { kind: 'reject' as const } : {}) });
 }
 
 export const newLine = (x: Partial<Line>): Line => ({ id: uid(), type: '', spec: '', st: 'Проверка', hist: [], ...x });
@@ -109,11 +109,11 @@ export async function acceptReq(t: T, id: string, x: { grade: string; suggested?
   if (r.grade !== x.grade || first) { r.exc = odd ? (admin ? 'ok' : 'wait') : ''; r.excWhy = odd ? r.gradeWhy : ''; }
   r.grade = x.grade; r.status = 'В работе'; r.note = '';
   say(t, r, (first ? 'Принята в работу' : 'Состав изменён') + (x.grade ? ', грейд ' + x.grade : '') + (r.exc === 'wait' ? ' (исключение, ждёт администратора)' : ''));
-  t.put('requests', id, r); t.note('Заявка', rno(r) + (first ? ' принята в работу' : ': изменён состав'), id);
+  t.put('requests', id, r); t.note('Заявка', rno(r) + (first ? ' принята в работу' : ': изменён состав'), id, first ? { kind: 'approve', why: r.gradeWhy } : {});
 }
 export async function confirmExc(t: T, id: string) {
   const r = await getReq(t, id); need(r.exc === 'wait', 'Исключение уже рассмотрено'); r.exc = 'ok';
-  say(t, r, 'Исключение из грейда утверждено'); t.put('requests', id, r); t.note('Заявка', rno(r) + ': исключение из грейда утверждено', id);
+  say(t, r, 'Исключение из грейда утверждено'); t.put('requests', id, r); t.note('Заявка', rno(r) + ': исключение из грейда утверждено', id, { kind: 'approve', why: r.excWhy });
 }
 export const notWaiting = (r: Req) => need(r.exc !== 'wait', 'Сначала администратор должен утвердить исключение из грейда');
 
@@ -201,7 +201,7 @@ export async function move(t: T, ids: string[], m: MoveForm) {
       const r = R.get(a.req) || (await t.get<Req>('requests', a.req)); if (r && r.v === 2) { R.set(a.req, r); const l = r.lines.find((z) => z.asset === a.id && z.st === 'Выдано'); if (l) step(t, l, 'Возвращено', m.a + ': ' + a.inv); }
       a.req = ''; a.reqNo = '';
     }
-    t.put('assets', a.id, a); t.note(m.a, a.inv + (m.emp ? ' → ' + m.emp : '') + (m.why ? ' (' + m.why + ')' : ''));
+    t.put('assets', a.id, a); t.note(m.a, a.inv + (m.emp ? ' → ' + m.emp : '') + (m.why ? ' (' + m.why + ')' : ''), undefined, { why: m.why });
   }
   for (const r of R.values()) {
     if (r.status === 'В эксплуатации' && r.lines.every((l) => l.st === 'Возвращено')) { r.status = 'Закрыта'; say(t, r, 'Закрыта: у сотрудника больше нет оборудования по заявке'); }
@@ -252,7 +252,7 @@ export async function askRepair(t: T, id: string, txt: string) {
   need(txt.trim(), 'Опишите, что случилось'); const a = await getAsset(t, id); need(a.status !== OFF, 'Оборудование списано'); need(a.status !== FIX, 'Оборудование уже в ремонте');
   need(!faultsOf(id).some((x) => x.status === 'new'), 'По этому оборудованию заявка на ремонт уже есть');
   const r: Omit<Repair, 'id'> = { asset: id, inv: a.inv, name: aName(a), holder: a.holder || '', dept: a.dept || '', txt: txt.trim().slice(0, 500), status: 'new', who: t.me.name, mail: t.me.email, made: new Date().toISOString() };
-  t.put('repairs', t.op, r);
+  t.put('repairs', t.op, r); t.note('Заявка на ремонт', a.inv + ': ' + r.txt);
 }
 export async function closeRepair(t: T, id: string, res: string) {
   const r = await t.must<Repair>('repairs', id, 'Заявка на ремонт'); need(r.status === 'new', 'Заявка уже закрыта'); need(res.trim(), 'Напишите, что сделано');
@@ -281,12 +281,7 @@ export async function addPics(t: T, id: string, photos: Photo[], txt = '') {
   t.put('assets', id, a); t.note(PICS, a.inv + ': добавлено ' + photos.length + (c ? ' (' + c + ')' : ''));
 }
 /** The picture goes too, unless units added together with this one show it. */
-const lone = (pic: string, id: string) => !Object.values(S.assets).some((x) => x.id !== id && x.pics?.some((p) => p.id === pic));
-export async function dropPic(t: T, id: string, pic: string) {
-  const a = await getAsset(t, id); need(a.pics?.some((p) => p.id === pic), 'Это фото уже удалено'); need(a.status !== OFF, 'Оборудование списано');
-  a.pics = a.pics!.filter((p) => p.id !== pic); a.hist = [...(a.hist || []), { d: today(), a: PICS, txt: 'удалено одно фото', by: t.me.name }];
-  if (lone(pic, id)) dropPhoto(t, pic); t.put('assets', id, a); t.note(PICS, a.inv + ': удалено фото');
-}
+export const lone = (pic: string, id: string) => !Object.values(S.assets).some((x) => x.id !== id && x.pics?.some((p) => p.id === pic));
 /** Fields that are filled in for units already in the register, by phone or from a file. */
 export const FILL = { type: 'тип', vendor: 'производитель', model: 'модель', params: 'параметры', sn: 'S/N', cond: 'состояние', acc: 'дата учёта', war: 'гарантия', cost: 'стоимость', cur: 'валюта', loc: 'место' } as const;
 export type FillKey = keyof typeof FILL;
@@ -315,18 +310,8 @@ export async function editAsset(t: T, id: string, v: Partial<Asset>) {
   need(was.length, 'Изменений нет'); Object.assign(a, v); a.name = aName(a);
   t.put('assets', id, a); t.note('Карточка', a.inv + ': изменено (' + was.length + ')');
 }
-export async function delAsset(t: T, id: string) {
-  const a = await getAsset(t, id); need(a.status === FREE && !a.res, 'Удалить можно только свободную единицу. Используйте списание');
-  need(!(a.hist || []).some((h) => h.emp || h.a === ISSUE), 'Оборудование уже выдавалось: вместо удаления оформите списание'); const used = await t.get('inv', a.inv); t.del('assets', id); for (const p of a.pics || []) if (lone(p.id, id)) dropPhoto(t, p.id); if (!used) t.put('inv', a.inv, { asset: id, inv: a.inv }); t.note('Удаление', a.inv + ' ' + aName(a));
-}
 /** What keeps a request from being deleted. A cancelled purchase does not: after loading a copy its lines may still point at one. */
 export const holdsReq = (l: Line) => (l.asset ? l.st !== 'Возвращено' : false) || (!!l.pur && S.purs[l.pur]?.status !== 'cancelled');
-export async function delReq(t: T, id: string) {
-  const r = await getReq(t, id);
-  need(!r.lines.some(holdsReq), 'У заявки есть оборудование или закупка: удалять её нельзя, история должна сохраниться');
-  t.del('requests', id); t.note('Удаление', 'Заявка ' + rno(r) + ', ' + r.emp);
-}
-
 /* ---------- receiving a purchase puts units straight into the reserve of the request ---------- */
 export interface Unit { line: string; type: string; vendor: string; model: string; params: string; sn: string; cond: string; cost: number }
 export async function unitsIn(t: T, p: Purchase, r: Req, units: Unit[], x: { date: string; loc: string; mol: string; war?: number; cur: string }): Promise<string[]> {

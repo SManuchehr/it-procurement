@@ -10,7 +10,9 @@ import { can } from '../lib/roles';
 import { CURS, rateFor, sum } from '../lib/money';
 import type { Supplier } from '../lib/model';
 import { clone, fd, match, money, norm, today, uid } from '../lib/util';
-import { Confirm, Drawer, Find, L, Star, tag, typed } from './bits';
+import { dropGrade } from '../lib/trash';
+import { askDelete, Del, mayDelete } from './Del';
+import { Drawer, Find, L, Star, tag, typed } from './bits';
 import { Combo } from './Combo';
 import { acts, btn, cx, empty, formGrid, note, panel, rowLink, stack, tbl, tblBox } from '../ui';
 
@@ -40,7 +42,7 @@ function GradeForm({ g, onClose }: { g?: Grade; onClose: () => void }) {
           <div className="mt-2"><L t="Допустимые замены"><input value={i.alt || ''} onChange={(e) => set(k, { alt: e.target.value })} /></L></div>{h && !i.price && <p className={cx(note, 'mt-2')}>Последняя единица: {sum(h.cost, h.cur || S.org.cur)} ({fd(h.acc)}). <button type="button" className={btn.link} onClick={() => set(k, { price: Number(h.cost), cur: h.cur || S.org.cur })}>Взять как ориентир</button></p>}
         </fieldset>); })}
         <button type="button" className={cx(btn.quiet, 'justify-self-start')} onClick={() => setI([...I, { id: uid(), type: '', spec: '', min: {} }])}><Plus size={16} />Позиция</button></div>
-      <div className={acts}><button type="submit" className={btn.hot}>Сохранить грейд</button><button type="button" onClick={onClose}>Отмена</button>{g && <Confirm className={cx(btn.warn, 'ml-auto')} ask={'Удалить грейд ' + g.id + '?'} text="В прежних заявках его код останется." ok="Удалить грейд" onConfirm={async () => { if ((await saveGrades((L_) => L_.filter((z) => z.id !== g.id), 'Грейд ' + g.id + ' удалён')) !== undefined) onClose(); }}>Удалить</Confirm>}</div>
+      <div className={acts}><button type="submit" className={btn.hot}>Сохранить грейд</button><button type="button" onClick={onClose}>Отмена</button>{g && mayDelete() && <button type="button" className={cx(btn.warn, 'ml-auto')} onClick={async () => { if (await askDelete({ title: 'Удалить грейд?', name: g.id + ' ' + g.name, text: 'В прежних заявках его код останется. Из корзины грейд можно вернуть.', run: (t, why) => dropGrade(t, g.id, why) })) { typed.on = false; onClose(); } }}>Удалить</button>}</div>
     </form>
   );
 }
@@ -78,7 +80,7 @@ function SupForm({ s, onClose }: { s?: Supplier; onClose: () => void }) {
     <div className="grid gap-5"><form onSubmit={(e) => { e.preventDefault(); put(); }}><fieldset disabled={!ed} className={formGrid}>
       <L t="Название" wide req><input required {...T('name')} /></L><L t="Контактное лицо"><input {...T('contact')} /></L><L t="Телефон"><input {...T('phone')} /></L><L t="Почта"><input type="email" {...T('mail')} /></L><L t="ИНН"><input {...T('inn')} /></L><L t="Что поставляет (через запятую)" wide><input {...T('cats')} /></L>
       <L t="Условия оплаты" wide><input {...T('pay')} /></L><L t="Обычный срок поставки, дн."><input type="number" min="0" {...T('days')} /></L><L t="Обычная гарантия, мес."><input type="number" min="0" {...T('war')} /></L><L t="Примечание" wide><textarea rows={2} {...T('note')} /></L>
-      {ed && <div className={acts}><button type="submit" className={btn.hot}>Сохранить</button><button type="button" onClick={onClose}>Отмена</button>{s && <button type="button" className={cx(btn.quiet, 'ml-auto')} onClick={() => put(!s.off)}>{s.off ? 'Вернуть в список' : 'Больше не работаем'}</button>}</div>}
+      {ed && <div className={acts}><button type="submit" className={btn.hot}>Сохранить</button><button type="button" onClick={onClose}>Отмена</button>{s && <button type="button" className={cx(btn.quiet, 'ml-auto')} onClick={() => put(!s.off)}>{s.off ? 'Вернуть в список' : 'Больше не работаем'}</button>}{s && <Del col="suppliers" id={s.id} o={s} name={s.name} onDone={() => { typed.on = false; onClose(); }} />}</div>}
     </fieldset></form>
       {s && <section><h3 className="mb-2">История закупок</h3>{!h.n ? <p className="text-mute">Завершённых закупок ещё не было.</p> : <><p className="mb-2">Закупок: {h.n}{h.timed > 0 && ', в срок: ' + h.on + ' из ' + h.timed}{h.days > 0 && ', в среднем ' + h.days + ' дн.'}</p><table className={tbl}><thead><tr><th>Дата</th><th>Закупка</th><th>Что</th><th className="text-right!">Цена</th></tr></thead><tbody>{h.prices.slice(0, 30).map((p, i) => <tr key={i}><td>{fd(p.date)}</td><td><a href={'#p-' + p.id}>{p.no}</a></td><td>{p.what}</td><td className="text-right whitespace-nowrap tabular-nums">{sum(p.price, p.cur)}</td></tr>)}</tbody></table></>}</section>}
     </div>
@@ -107,7 +109,7 @@ export function Rates() {
         <div className="flex flex-wrap items-end gap-2"><label className="w-24"><span className="mb-1 block text-xs font-medium text-mute">1 единица</span><select {...T('from')}>{opts}</select></label><label className="w-32"><span className="mb-1 block text-xs font-medium text-mute">стоит<Star /></span><input required type="number" min="0" step="any" {...T('rate')} /></label><label className="w-24"><span className="mb-1 block text-xs font-medium text-mute">в валюте</span><select {...T('to')}>{opts}</select></label><label className="w-40"><span className="mb-1 block text-xs font-medium text-mute">На дату<Star /></span><input required type="date" {...T('date')} /></label><label className="flex-1 basis-40"><span className="mb-1 block text-xs font-medium text-mute">Источник</span><input {...T('src')} /></label><button type="submit" className={btn.hot}>Добавить курс</button></div>
       </form>}
       {now.length > 0 && <p>Сейчас действуют: {now.map(([c, r]) => '1 ' + c + ' = ' + money(r!.rate) + ' ' + S.org.cur).join(', ')}</p>}
-      <div className={tblBox}>{!R.length ? <p className={empty}>Курсов ещё нет. Они нужны, когда предложение в одной валюте, а бюджет в другой.</p> : <table className={cx(tbl, stack)}><thead><tr><th>Дата</th><th>Курс</th><th>Источник</th><th>Кто внёс</th></tr></thead><tbody>{R.map((r) => <tr key={r.id}><td data-l="Дата">{fd(r.date)}</td><td className="tabular-nums" data-l="Курс">1 {r.from} = {r.rate} {r.to}</td><td data-l="Источник">{r.src}</td><td data-l="Кто внёс">{r.by}</td></tr>)}</tbody></table>}</div>
+      <div className={tblBox}>{!R.length ? <p className={empty}>Курсов ещё нет. Они нужны, когда предложение в одной валюте, а бюджет в другой.</p> : <table className={cx(tbl, stack)}><thead><tr><th>Дата</th><th>Курс</th><th>Источник</th><th>Кто внёс</th>{mayDelete() && <th />}</tr></thead><tbody>{R.map((r) => <tr key={r.id}><td data-l="Дата">{fd(r.date)}</td><td className="tabular-nums" data-l="Курс">1 {r.from} = {r.rate} {r.to}</td><td data-l="Источник">{r.src}</td><td data-l="Кто внёс">{r.made?.by || r.by}</td>{mayDelete() && <td className="text-right" data-l=""><Del icon col="rates" id={r.id} o={r} name={'1 ' + r.from + ' = ' + r.rate + ' ' + r.to + ', ' + fd(r.date)} /></td>}</tr>)}</tbody></table>}</div>
     </section>
   );
 }

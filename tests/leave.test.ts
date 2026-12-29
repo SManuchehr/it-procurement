@@ -4,6 +4,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } fro
 import { as, denied, env, fs, pull, raw, reset, start } from './env';
 import { pricesInside, S } from '../src/lib/store';
 import * as ops from '../src/lib/ops';
+import { toTrash } from '../src/lib/trash';
 import * as leave from '../src/lib/leave';
 import { backup, loadCopy, movePrices } from '../src/lib/backup';
 import { useDb } from '../src/lib/store';
@@ -64,7 +65,7 @@ test('увольнение: сначала техника и заявки, по�
   await denied(as('store', (t) => leave.startLeave(t, 'p1', D))); await denied(as('it', (t) => leave.startLeave(t, 'p1', D)));
   await expect(as('hr', (t) => leave.finishLeave(t, 'p1'))).rejects.toThrow('не начато');
   await as('hr', (t) => leave.startLeave(t, 'p1', D)); expect(S.staff.p1.leave).toBe(D);
-  await expect(as('hr', (t) => leave.finishLeave(t, 'p1'))).rejects.toThrow('примите на склад: ' + a.inv); await expect(as('hr', (t) => leave.delPerson(t, 'p1'))).rejects.toThrow('числится');
+  await expect(as('hr', (t) => leave.finishLeave(t, 'p1'))).rejects.toThrow('примите на склад: ' + a.inv); await expect(as('admin', (t) => toTrash(t, 'staff', 'p1', 'x'))).rejects.toThrow('числится');
   await as('store', (t) => ops.move(t, [a.id], { d: D, a: MOVES[0], why: 'Увольнение' }));
   const f = { emp: N, pos: 'Менеджер', dept: 'Продажи', dir: '', head: 'А', empMail: '', kind: 'Замена', due: D, why: 'x', extra: '', need: ['Ноутбук'] }, r = await as('head', (t) => ops.createReq(t, f));
   await expect(as('hr', (t) => leave.finishLeave(t, 'p1'))).rejects.toThrow('закройте заявки'); await as('head', (t) => ops.decideReq(t, r.id, 'Отозвана'));

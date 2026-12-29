@@ -12,7 +12,7 @@ const strip = (m: Record<string, any>) => Object.fromEntries(Object.entries(m).m
 export const backup = () => ({
   app: 'it-procurement', v: 4, at: new Date().toISOString(), old: S.legacy, org: S.org, dict: S.dict, grades: S.grades, posGrade: S.posGrade,
   reqs: S.legacy ? strip(rawReqs.requests) : S.reqs, assets: S.legacy ? strip(rawReqs.assets) : S.assets, staff: S.staff, tpl: S.tpl,
-  purs: S.purs, buds: S.buds, ledger: S.ledger, sups: S.sups, rates: S.rates, journal: S.journal, rights: S.rights, checks: S.checks, repairs: S.repairs,
+  purs: S.purs, buds: S.buds, ledger: S.ledger, sups: S.sups, rates: S.rates, journal: S.journal, rights: S.rights, checks: S.checks, repairs: S.repairs, trash: S.trash,
 });
 
 /** The state plus what is not kept in it: the whole journal, versions of documents, offer files, originals of version 3. */
@@ -30,10 +30,10 @@ async function each(L: [string, Step][], tick: (n: number, all: number) => void)
   return bad;
 }
 const top = (L: any[], y: number, f: (x: any) => number) => L.filter((x) => x.year === y || seqOf(x.inv)?.year === y).reduce((m, x) => Math.max(m, f(x) || 0), 0);
-const counters = (reqs: any[], assets: any[], purs: any[] = []): [string, Step][] => {
+const counters = (reqs: any[], assets: any[], purs: any[] = [], ledger: any[] = []): [string, Step][] => {
   const out: [string, number][] = [];
   for (const y of new Set([new Date().getFullYear(), ...reqs.map((r) => r.year), ...assets.map((a) => seqOf(a.inv)?.year || 0)])) {
-    out.push(['req-' + y, top(reqs, y, (r) => r.no)], ['inv-' + y, top(assets, y, (a) => seqOf(a.inv)?.n || 0)], ['pur-' + y, top(purs, y, (p) => parseInt(String(p.no).split('-').pop()!))]);
+    out.push(['bud-' + y, ledger.reduce((m, o) => { const n = /^БО-(\d+)-(\d+)$/.exec(o.no || ''); return n && Number(n[1]) === y ? Math.max(m, Number(n[2])) : m; }, 0)], ['req-' + y, top(reqs, y, (r) => r.no)], ['inv-' + y, top(assets, y, (a) => seqOf(a.inv)?.n || 0)], ['pur-' + y, top(purs, y, (p) => parseInt(String(p.no).split('-').pop()!))]);
   }
   return out.filter(([, n]) => n > 0).map(([k, n]) => [k, async (t) => { const c = await t.get('counters', k); if (!c || c.n < n) t.put('counters', k, { n: c ? Math.min(n, c.n + 200) : n }); }]);
 };
@@ -84,15 +84,18 @@ export function readCopy(text: string) {
   const row = (l: string, a: any, now: object): [string, number, number] => { const k = Object.keys(a || {}); return [l, k.length, k.filter((x) => x in now).length]; };
   return { j, rows: [row('Заявки', j.reqs, S.reqs), row('Оборудование', j.assets, S.assets), row('Сотрудники', j.staff, S.staff), row('Шаблоны', j.tpl, S.tpl), row('Поставщики', j.sups, S.sups), row('Закупки', j.purs, S.purs), row('Бюджеты', j.buds, S.buds), row('Операции бюджета', j.ledger, S.ledger)] };
 }
-/** Records of the copy replace the present ones. Money records are never rewritten: only missing ones are added. */
+/** Records of the copy replace the present ones. What was deleted after the copy was made lies in the trash and does not come back by itself. Money records are never rewritten: only missing ones are added. */
 export async function loadCopy(j: any, tick: (n: number, all: number) => void) {
-  const L: [string, Step][] = [], over = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) L.push([col + '/' + id, async (t) => { await t.get(col, id); t.put(col, id, clone(o)); if (col === 'assets') t.note('Из копии', o.inv); }]); };
-  const add = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) L.push([col + '/' + id, async (t) => { if (await t.get(col, id)) return; const x = { ...clone(o), restored: true }; delete x.ts; t.put(col, id, x); }]); };
+  const L: [string, Step][] = [], bin = (col: Col, id: string) => !!S.trash[(col === 'settings/org/templates' ? 'tpl' : col) + '~' + id], over = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) if (!bin(col, id)) L.push([col + '/' + id, async (t) => { await t.get(col, id); t.put(col, id, clone(o)); if (col === 'assets') t.note('Из копии', o.inv); }]); };
+  const add = (col: Col, m: any) => { for (const [id, o] of Object.entries<any>(m || {})) if (!bin(col, id)) L.push([col + '/' + id, async (t) => { if (await t.get(col, id)) return; const x = { ...clone(o), restored: true }; delete x.ts; t.put(col, id, x); }]); };
   over('assets', j.assets); over('requests', j.reqs); over('staff', j.staff); over('settings/org/templates', j.tpl); over('suppliers', j.sups); over('rights', j.rights);
   add('rates', j.rates); add('ledger', j.ledger); add('budgets', j.buds); add('purchases', j.purs); add('checks', j.checks); add('journal', j.journal); add('repairs', j.repairs); add('inv', j.inv);
+  // What is in the trash of the copy comes back to the trash, unless the record itself is here.
+  const here: Record<string, object> = { requests: S.reqs, assets: S.assets, staff: S.staff, suppliers: S.sups, purchases: S.purs, budgets: S.buds, checks: S.checks, repairs: S.repairs, rates: S.rates, rights: S.rights, tpl: S.tpl };
+  add('trash', Object.fromEntries(Object.entries<any>(j.trash || {}).filter(([, x]) => !(x.key in (here[x.col] || {})))));
   add('docs', j.docs); add('archive', j.archive);
   for (const [id, { body, ...f }] of Object.entries<any>(j.files || {})) L.push(['files/' + id, async (t) => { if (await t.get('files', id)) return; t.put('files', id, f); (body as string[]).forEach((b, i) => t.put(`files/${id}/parts`, String(i), { b })); }]);
   for (const [id, v] of [['org', j.org], ['dicts', j.dict], ['grades', j.grades?.length ? { list: j.grades, pos: j.posGrade || {} } : null]] as [string, any][]) if (v) L.push(['settings/' + id, async (t) => { t.put('settings', id, clone(v)); }]);
-  L.push(...counters(Object.values(j.reqs || {}), Object.values(j.assets || {}), Object.values(j.purs || {})));
+  L.push(...counters(Object.values(j.reqs || {}), Object.values(j.assets || {}), Object.values(j.purs || {}), Object.values(j.ledger || {})));
   return each(L, tick);
 }

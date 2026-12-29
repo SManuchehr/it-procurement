@@ -1,19 +1,20 @@
 // Side panel of one asset: movements (return, transfer, repair, write-off) with the act, the editable card, history.
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { QrCode } from 'lucide-react';
-import { act, S, toast } from '../lib/store';
+import { act, S } from '../lib/store';
 import { knownDept, personByName } from '../lib/logic';
-import { BROKEN, CHECKED, delAsset, editAsset, move, NEXT, renumber, signed } from '../lib/ops';
+import { BROKEN, CHECKED, editAsset, move, NEXT, renumber, signed } from '../lib/ops';
 import { can as may } from '../lib/roles';
 import { CURS } from '../lib/money';
 import { moveDoc } from '../lib/docs';
 import { mvId } from '../lib/templates';
 import { fd, today } from '../lib/util';
-import { aName, COND, FREE, hasAct, ISSUE, MOVEDOC, MOVES, OUT, TECH_STATES, type Asset, type Move } from '../lib/model';
-import { AssetTag, Confirm, Drawer, Inv, Star, Tabs, typed } from './bits';
+import { aName, COND, hasAct, ISSUE, MOVEDOC, MOVES, OUT, TECH_STATES, type Asset, type Move } from '../lib/model';
+import { AssetTag, Drawer, Inv, Star, Tabs, typed } from './bits';
 import { PhotoRow } from './Photos';
 import { Pics } from './Pics';
 import { openLabels } from './Labels';
+import { Del } from './Del';
 import { sure } from './Sure';
 import { saveAct } from './Handover';
 import { Combo } from './Combo';
@@ -120,7 +121,7 @@ function Body({ a, hist, first }: { a: Asset; hist?: number; first?: string }) {
               <label><span className={lbl}>Гарантия до</span><input type="date" value={card.war} onChange={(e) => setCard({ ...card, war: e.target.value })} /></label>
               {may('commerce') && <label><span className={lbl}>Стоимость</span><span className="flex gap-2"><input type="number" step="any" min="0" value={card.cost} onChange={(e) => setCard({ ...card, cost: e.target.value })} /><select aria-label="Валюта" className="w-24 flex-none" value={card.cur} onChange={(e) => setCard({ ...card, cur: e.target.value })}>{[...new Set([S.org.cur, ...CURS, card.cur])].map((c) => <option key={c}>{c}</option>)}</select></span></label>}
               <label><span className={lbl}>Место хранения</span><Combo list="dl-locs" value={card.loc} onChange={(v) => setCard({ ...card, loc: v })} /></label>
-              {ed && <div className={acts}><button type="submit" className={btn.hot} disabled={busy}>Сохранить карточку</button>{a.status === FREE && !a.pur && may('req.delete') && <Confirm className={cx(btn.warn, 'ml-auto')} ask={'Удалить ' + a.inv + ' из реестра?'} text="Карточка удалится вместе с историей без возможности вернуть." ok="Удалить" onConfirm={async () => { if ((await act((t) => delAsset(t, a.id), a.inv + ' удалено из реестра')) !== undefined) closeMove(); }}>Внесено по ошибке: удалить</Confirm>}</div>}
+              {ed && <div className={acts}><button type="submit" className={btn.hot} disabled={busy}>Сохранить карточку</button><Del col="assets" id={a.id} o={a} name={a.inv + ' ' + aName(a)} className={cx(btn.warn, 'ml-auto')} onDone={closeMove} /></div>}
             </fieldset>
           </form>
           <Pics a={a} />
