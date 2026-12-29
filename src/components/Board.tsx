@@ -19,6 +19,8 @@ const TEST: Record<F, (r: Req) => boolean> = { mine: isMine, act: isOpen, late: 
 const LABEL: [F, string, ('wait' | 'red')?][] = [['mine', 'Ждут меня', 'wait'], ['act', 'Открытые'], ['late', 'Срок прошёл', 'red'], ['use', 'В эксплуатации'], ['arch', 'Завершённые'], ['all', 'Все']];
 let saved: { q: string; f: F; st: number } = { q: '', f: 'act', st: -1 };
 export const showBoard = (f: F) => { saved = { q: '', f, st: -1 }; go('doska'); };
+/** Open requests standing at one step of the way. */
+export const showStep = (st: number) => { saved = { q: '', f: 'act', st }; go('doska'); };
 export async function sample() { toast('Загружаю пример…', 9000); try { await loadSample(); toast('Пример загружен: 4 заявки на разных шагах, склад и бюджет'); } catch (e: any) { toast('Пример не загружен: ' + e.message, 8000); } }
 
 export function Board() {

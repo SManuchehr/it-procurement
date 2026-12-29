@@ -19,6 +19,7 @@ import { AddPhotos } from './Photos';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { openMove } from './MoveDialog';
+import { go } from './nav';
 import { openLabels } from './Labels';
 import { actions, acts, btn, cx, empty, formGrid, head, lbl, note, rowLink, stack, tbl, tblBox } from '../ui';
 
@@ -30,6 +31,8 @@ const ORDER: [SortKey, string][] = [['inv', 'Инв. номер'], ['type', 'Т�
 /** Units ticked for printing labels. They stay ticked while filters and the search change. */
 let ticked: ReadonlySet<string> = new Set();
 let saved: { q: string; f: F; p: Picks; s: Sort } = { q: '', f: 'reg', p: NOPICKS, s: { k: 'inv', down: true } };
+/** Opens the register with this filter and nothing else set. */
+export const showRegistry = (f: F, p: Partial<Picks> = {}) => { saved = { q: '', f, p: { ...NOPICKS, ...p }, s: saved.s }; go('reestr'); };
 
 /** What is on screen goes to the file: filters, search and order apply. */
 function exportCsv(A: Asset[]) {

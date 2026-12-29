@@ -24,6 +24,11 @@
   --color-waitbg: light-dark(#fcefd4, #40300f);
   --color-bad: light-dark(#b0281f, #ffa199);
   --color-badbg: light-dark(#fde6e4, #4a1e1c);
+  /* Charts, checked for colour blindness in both themes: with people, free, reserved, needs hands. */
+  --color-c-use: light-dark(#2f45b8, #5f76ea);
+  --color-c-free: light-dark(#1a9a72, #2a9d75);
+  --color-c-res: #c98a1b;
+  --color-c-fix: light-dark(#cf4a3e, #b8405a);
   --color-desk: light-dark(#e4e7ef, #0b0e16);
   /* The side menu is dark in both themes. */
   --color-side: #161c31;
@@ -43,6 +48,7 @@
   --text-lg: 17px;
   --text-xl: 20px;
   --text-2xl: 24px;
+  --text-3xl: 30px;
 
   /* Used as max-*: max-sm is "600px and narrower". */
   --breakpoint-*: initial;

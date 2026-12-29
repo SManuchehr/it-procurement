@@ -1,18 +1,19 @@
 // The first page: what waits for this person, then the figures their role works with.
 import type { ReactNode } from 'react';
-import { ArrowRight, Plus } from 'lucide-react';
+import { ArrowRight, Check, Plus } from 'lucide-react';
 import { S } from '../lib/store';
 import { duty, forecast, forMe, idleDays, isLate, isOpen, PHASE, phase, phases, rno, spentBy, yearBuds, type Phase } from '../lib/logic';
 import { compare, overGuide } from '../lib/buy';
 import { accessOf, unsettled } from '../lib/leave';
 import { can, role, scope, writer } from '../lib/roles';
 import { left, sum, sumC } from '../lib/money';
-import { aName, FIX, FREE, OFF, RES, type Req } from '../lib/model';
+import { aName, type Req } from '../lib/model';
 import { days, daysTo, fd, money } from '../lib/util';
 import { AssetTag, Inv, Loading, NowTag } from './bits';
 import { BudLine } from './Budget';
 import { showBoard } from './Board';
 import { newRequest } from './ReqForm';
+import { Depts, Figures, Flow, Latest, Park, Steps } from './Dash';
 import { HrFile } from './HrFile';
 import { HireButton } from './HireForm';
 import { lateEta, offerOf } from './Purchases';
@@ -33,11 +34,11 @@ function Tasks() {
   const G = D.map((p) => [p, open.filter((r) => phases(r).includes(p) && forMe(r, p))] as [Phase, Req[]]).filter(([, L]) => L.length), back = can('repair') ? Object.values(S.assets).filter((a) => a.chk) : [], fix = can('repair') || can('stock') ? Object.values(S.repairs).filter((x) => x.status === 'new').sort((a, b) => (a.made < b.made ? -1 : 1)) : [];
   // Whoever takes equipment back sees who still has some; whoever keeps the list sees who can be finished; access is closed by those who give it.
   const out = Object.values(S.staff).filter((p) => p.leave && (p.gone ? can('access') && accessOf(p) : can('staff') || (can('stock') && unsettled(p).eq.length))).sort((a, b) => (a.leave! < b.leave! ? -1 : 1));
-  if (!G.length && !back.length && !fix.length && !out.length) return <section className={panel}><h2>Ждёт вас</h2><p className="mt-2 text-mute">Сейчас ничего. Новые задачи появятся здесь сами.</p></section>;
+  if (!G.length && !back.length && !fix.length && !out.length) return <section className={cx(panel, 'flex items-center gap-3')}><Check size={20} className="text-ok" aria-hidden="true" /><p><b className="font-semibold">Вас ничего не ждёт.</b> <span className="text-mute">Новые задачи появятся здесь сами.</span></p></section>;
   return (
     <section className={panel}>
       <h2 className="mb-1">Ждёт вас</h2>
-      <div className="grid gap-4">
+      <div className="grid gap-1.5">
         {G.map(([p, L]) => <div key={p}><h3 className="mt-3">{PHASE[p][0]} <span className="font-normal text-mute tabular-nums">{L.length}</span></h3>
           <List>{L.slice(0, 6).map((r) => { const pur = ['finance', 'order', 'delivery', 'offers'].includes(p) && Object.values(S.purs).find((z) => z.req === r.id && z.status === ({ offers: 'draft', finance: 'approval', order: 'approved', delivery: 'ordered' } as Record<string, string>)[p]); return <Row key={r.id} href={pur ? '#p-' + pur.id : '#z-' + r.id} main={r.emp} sub={rno(r) + ' · ' + r.dept + ' · ' + need(r)} bad={isLate(r)} side={p === 'delivery' && pur ? 'поставка ' + fd(pur.order?.eta) : dueText(r) || (idleDays(r) > 2 ? 'без движения ' + days(idleDays(r)) : '')} />; })}</List>
           {L.length > 6 && <button type="button" className={cx(btn.link, 'mt-1')} onClick={() => showBoard('mine')}>Ещё {L.length - 6}</button>}</div>)}
@@ -79,13 +80,9 @@ function Deliveries() {
   const P = Object.values(S.purs).filter((p) => p.status === 'ordered').sort((a, b) => ((a.order?.eta || '9') < (b.order?.eta || '9') ? -1 : 1)); if (!P.length) return null;
   return <section className={panel}><h2 className="mb-1">Ожидаем поставки</h2><List>{P.slice(0, 8).map((p) => { const n = daysTo(p.order?.eta); return <Row key={p.id} href={'#p-' + p.id} main={offerOf(p)?.sup} sub={p.no + ' · ' + p.lines.map((l) => l.type.toLowerCase()).join(', ') + ' · ' + p.emp} bad={lateEta(p)} side={n === null ? 'без срока' : n < 0 ? 'опоздание ' + days(n) : fd(p.order!.eta)} />; })}</List></section>;
 }
-function Stock() {
-  const m: Record<string, [number, number, number, number]> = {}; for (const a of Object.values(S.assets)) if (a.status !== OFF) { const v = (m[a.type || 'Другое'] ||= [0, 0, 0, 0]); v[a.status === FREE ? 0 : a.status === RES ? 1 : a.status === FIX ? 2 : 3]++; }
-  const L = Object.entries(m).sort((a, b) => b[1][0] - a[1][0] || (a[0] < b[0] ? -1 : 1)), n = 'text-right tabular-nums';
-  return <section className={panel}><div className="mb-2 flex items-baseline justify-between gap-3"><h2>Склад</h2><a href="#reestr" className="inline-flex items-center gap-1">Реестр<ArrowRight size={14} /></a></div>{!L.length ? <p className="text-mute">В реестре пусто.</p> : <div className="overflow-x-auto"><table className={tbl}><thead><tr><th>Тип</th><th className="text-right!">Свободно</th><th className="text-right!">Резерв</th><th className="text-right!">Ремонт</th><th className="text-right!">Другое</th></tr></thead><tbody>{L.slice(0, 8).map(([k, v]) => <tr key={k}><td>{k}</td><td className={cx(n, v[0] ? 'font-semibold text-ok' : 'text-mute')}>{v[0]}</td>{v.slice(1).map((x, i) => <td key={i} className={cx(n, !x && 'text-mute')}>{x}</td>)}</tr>)}</tbody></table></div>}</section>;
-}
 function Company() {
   const y = new Date().getFullYear(), cur = yearBuds(y)[0]?.cur || S.org.cur, D = spentBy(y, (p) => p.dept, cur), top = D[0]?.[1] || 1, f = forecast(), R = Object.values(S.purs).filter((p) => p.status === 'received' && p.year === y), saved_ = R.reduce((s, p) => s + (p.sumB - p.fact), 0);
+  if (!D.length && !f.n && !R.length) return null;
   return <section className={panel}><h2 className="mb-3">Расходы и потребность</h2>
     {D.length > 0 && <><h3 className="mb-2">По подразделениям, {cur}</h3><ul className="m-0 mb-4 grid list-none gap-2 p-0">{D.slice(0, 8).map(([k, n]) => <li key={k}><span className="flex justify-between gap-3"><span>{k}</span><span className="tabular-nums">{money(n)}</span></span><span className="mt-1 block h-1.5 rounded-full bg-acc" style={{ width: Math.max(2, (n / top) * 100) + '%' }} aria-hidden="true" /></li>)}</ul></>}
     <p>{f.n ? <>Предстоит купить позиций: <b>{f.n}</b>{Object.keys(f.by).length > 0 && ', примерно ' + Object.entries(f.by).map(([c, n]) => sum(n, c)).join(' + ')}{f.blank > 0 && ' (без ориентира цены: ' + f.blank + ')'}.</> : 'Непокрытой потребности сейчас нет.'}</p>
@@ -95,15 +92,16 @@ function Company() {
 const HELLO = { dept: 'Обзор подразделения', own: 'Моё рабочее место', all: 'Обзор' };
 export function Home() {
   // The page follows the rights, so that roles added by the superadministrator get a sensible one too.
-  const r = scope(), money_ = can('commerce'), hands = can('stock') || can('repair'), hr = can('hire') && !can('req.process'), doer = hands || duty().some((p) => p !== 'finance' && p !== 'back');
+  const r = scope(), money_ = can('commerce'), hands = can('stock') || can('repair'), hr = can('hire') && !can('req.process'), park = hands || money_ || !hr, doer = hands || duty().some((p) => p !== 'finance' && p !== 'back');
   return (
     <>
       <div className={head}><h1>{HELLO[r]}</h1><HireButton />{can('req.create') && S.ready && <button type="button" className={btn.hot} onClick={() => newRequest()}><Plus size={18} />Новая заявка</button>}</div>
       {!S.ready ? <Loading /> : r !== 'all' ? <div className="grid gap-4">{r === 'dept' && !S.me?.dept && <p className="rounded-lg bg-waitbg px-4 py-2.5">Вам ещё не назначено подразделение. Попросите администратора указать его в «Настройки → Доступ».</p>}{r === 'own' && <MyAssets />}<MyReqs />{r === 'dept' && <MyAssets />}</div> : (
+        <>{park && <Figures fin={money_ && !doer && writer()} />}
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-          <div className="grid gap-4">{(doer || !money_) && <Tasks />}{hr && <HrFile brief />}{hr && <MyReqs />}{money_ && !doer && <Approvals />}{money_ && (!doer || role() === 'admin') && <Company />}</div>
-          <div className="grid gap-4">{money_ && (!can('stock') || can('buy')) && <Money />}{money_ && <Deliveries />}{(hands || !writer() || (!money_ && !hr)) && <Stock />}</div>
-        </div>
+          <div className="grid gap-4">{(doer || !money_) && <Tasks />}{hr && <HrFile brief />}{hr && <MyReqs />}{money_ && !doer && <Approvals />}{park && <Park />}{park && <Flow />}{money_ && (!doer || role() === 'admin') && <Company />}</div>
+          <div className="grid gap-4"><Steps />{money_ && (!can('stock') || can('buy')) && <Money />}{money_ && <Deliveries />}{park && <Depts />}<Latest /></div>
+        </div></>
       )}
     </>
   );
