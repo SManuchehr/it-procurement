@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { toast } from '../lib/store';
 import { can, scope } from '../lib/roles';
 
-export const VIEWS = ['obzor', 'doska', 'zakupki', 'budget', 'reestr', 'skan', 'inventar', 'shtat', 'otchety', 'spravochnik', 'nastroiki', 'operacii', 'zhurnal', 'korzina'] as const;
+export const VIEWS = ['obzor', 'doska', 'zakupki', 'budget', 'reestr', 'skan', 'inventar', 'shtat', 'otchety', 'dokumenty', 'spravochnik', 'nastroiki', 'operacii', 'zhurnal', 'korzina'] as const;
 /** Sections a role works with; the data itself is limited by the rules on the server. */
 export const sees = (v: string) => ({ zakupki: can('commerce'), budget: can('commerce'), operacii: can('commerce'), zhurnal: can('journal'), korzina: can('req.delete'), reestr: scope() !== 'own', inventar: can('all'), shtat: scope() !== 'own', otchety: can('export'), spravochnik: can('all'), nastroiki: can('all') } as Record<string, boolean>)[v] ?? true;
 export const go = (h: string) => { location.hash = h; };

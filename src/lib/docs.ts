@@ -11,7 +11,7 @@ export const DOCCSS = "body{font-family:'Times New Roman',Times,serif;font-size:
 /** The same rules scoped to .paper for the on-screen preview. */
 export const PAPERCSS = DOCCSS.replace(/(^|\})([^{}]+)\{/g, (_m, b, sel: string) => b + sel.split(',').map((x) => '.paper ' + x.trim().replace(/^body/, '')).join(',') + '{');
 
-export const H = (title: string, no: string, date?: string) => `<p class="lg">${LOGO_IMG}</p><p class="org"><b>${esc(org().name)}</b>${org().city ? '<br>' + esc(org().city) : ''}</p><h3>${esc(title)}</h3><p class="dn">№ ${esc(no)} от ${date ? fd(date) : '«___» ____________ 20__ г.'}</p>`;
+export const H = (title: string, no: string, date?: string) => `<p class="lg">${LOGO_IMG}</p><p class="org"><b>${esc(org().name)}</b>${org().city ? '<br>' + esc(org().city) : ''}</p><h3>${esc(title)}</h3><p class="dn">${no ? '№ ' + esc(no) + ' ' : ''}от ${date ? fd(date) : '«___» ____________ 20__ г.'}</p>`;
 export const KV = (rows: ([string, unknown] | null | false)[]) => `<table class="kv">${rows.filter((x): x is [string, unknown] => !!x).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v) || '&nbsp;'}</td></tr>`).join('')}</table>`;
 export const SG = (list: [string, string | undefined][]) => `<table class="sg">${list.map(([role, name]) => `<tr><td>${esc(role)}</td><td class="ln"></td><td>${name ? '/ ' + esc(name) + ' /' : '/ ________________ /'}</td></tr>`).join('')}</table>`;
 export const P = (t?: string) => (t ? `<p>${esc(t)}</p>` : '');
@@ -49,7 +49,7 @@ export function docFor(r: OldReq, n: number, x: StageData): string {
     case 12: {
       const L = reqAssets(r), mv: [Asset, Move][] = [];
       for (const z of L) for (const h of z.hist || []) if (hasAct(h) && !mv.some(([, q]) => q.no === h.no && q.with)) mv.push([z, h]);
-      return mv.length ? mv.map(([z, h]) => moveDoc(z, h)).join('<br style="page-break-before:always">') : H(title, '—', x.date) + '<p>Возвратов и списаний пока не было. Оформить их можно в карточке оборудования.</p>';
+      return mv.length ? mv.map(([z, h]) => moveDoc(z, h)).join('<p style="page-break-before:always;margin:0;font-size:1pt">&nbsp;</p>') : H(title, '—', x.date) + '<p>Возвратов и списаний пока не было. Оформить их можно в карточке оборудования.</p>';
     }
   }
   return '';
@@ -112,14 +112,17 @@ export async function copyDoc(html: string) {
   }
 }
 
+/** An editable Word file. */
+export function wordBlob(html: string): Blob {
+  if (!window.htmlDocx) throw new Error('no html-docx');
+  return window.htmlDocx.asBlob(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${DOCCSS}</style></head><body>${html}</body></html>`, { margins: { top: 1134, right: 850, bottom: 1134, left: 1417 } });
+}
+
 /** Save the document as an editable Word file (.docx; .doc as a fallback). */
 export function saveDoc(t: string, no: string, html: string) {
   const base = safeName(t + ' ' + no);
   try {
-    const htmlDocx = window.htmlDocx;
-    if (!htmlDocx) throw new Error('no html-docx');
-    const b = htmlDocx.asBlob(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${DOCCSS}</style></head><body>${html}</body></html>`, { margins: { top: 1134, right: 850, bottom: 1134, left: 1417 } });
-    return download(base + '.docx', b, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    return download(base + '.docx', wordBlob(html), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   } catch { /* fall back to .doc */ }
   return download(base + '.doc', '\ufeff' + wordFile(t, html), 'application/msword');
 }

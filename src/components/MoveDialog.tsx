@@ -7,6 +7,7 @@ import { BROKEN, CHECKED, editAsset, move, NEXT, renumber, signed } from '../lib
 import { can as may } from '../lib/roles';
 import { CURS } from '../lib/money';
 import { moveDoc } from '../lib/docs';
+import { moveItem } from '../lib/doclist';
 import { mvId } from '../lib/templates';
 import { fd, today } from '../lib/util';
 import { aName, COND, hasAct, ISSUE, MOVEDOC, MOVES, OUT, TECH_STATES, type Asset, type Move } from '../lib/model';
@@ -136,7 +137,7 @@ function Body({ a, hist, first }: { a: Asset; hist?: number; first?: string }) {
             })}</ul>}
           </section>
         )}
-        {withDoc && <Paper ref={paper} resetKey={(shown ?? 'preview') + m.a} html={moveDoc(a, doc)} own={!!S.tpl[mvId(doc.a)]} onDownload={() => saveAct(a, doc, paper.current?.html())} title={MOVEDOC[doc.a] || doc.a} />}
+        {withDoc && <Paper ref={paper} resetKey={(shown ?? 'preview') + m.a} html={moveDoc(a, doc)} doc={moveItem(a, doc)} onDownload={() => saveAct(a, doc, paper.current?.html())} title={MOVEDOC[doc.a] || doc.a} />}
       </div>
     </>
   );

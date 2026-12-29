@@ -125,7 +125,7 @@ export function StocktakeOne({ id }: { id: string }) {
       {cam && edit && <ScanAll c={c} put={put} onClose={() => setCam(false)} />}
       <div className={cx(panel, 'mb-4')}><p className="mb-2 flex justify-between gap-4"><span className="font-medium">Проверено {s.all - s.left} из {s.all}</span><span className="text-mute">{s.bad ? 'расхождений: ' + s.bad : s.left ? 'осталось: ' + s.left : 'всё на месте'}</span></p>
         <Bar total={s.all} spent={s.ok} reserved={s.bad} label={'Проверено ' + (s.all - s.left) + ' из ' + s.all + ', расхождений ' + s.bad} /></div>
-      {c.status === 'done' && <><Fix c={c} /><Paper ref={paper} title="Акт инвентаризации" html={checkDoc(c)} resetKey={id} onDownload={() => saveDoc('Акт инвентаризации', c.no, paper.current?.html() || checkDoc(c))} /></>}
+      {c.status === 'done' && <><Fix c={c} /><Paper ref={paper} doc={{ t: 'Акт инвентаризации', no: c.no }} title="Акт инвентаризации" html={checkDoc(c)} resetKey={id} onDownload={() => saveDoc('Акт инвентаризации', c.no, paper.current?.html() || checkDoc(c))} /></>}
       {c.status !== 'done' && <>
         <div className={tools}><Find value={q} onChange={setQ} hint="Номер, S/N, сотрудник" label="Поиск в инвентаризации" />
           <Chips label="Что показать" value={f} onPick={setF} list={[['all', 'Всё', s.all], ['left', 'Осталось', s.left, 'wait'], ['bad', 'Расхождения', s.bad, 'red']]} /></div>

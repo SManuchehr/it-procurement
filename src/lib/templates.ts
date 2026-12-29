@@ -97,12 +97,15 @@ export function tplErr(e: any): string {
 }
 export const compile = (buf: Uint8Array) => new Docxtemplater(new PizZip(buf), { paragraphLoop: true, linebreaks: true, nullGetter: () => '' });
 
+/** The user's template filled with the data. */
+export function tplBlob(id: string, data: object): Blob {
+  const t = S.tpl[id];
+  try { const doc = compile(b64ToBuf(t.b64)); doc.render(data); return doc.getZip().generate({ type: 'blob', mimeType: DOCX }); }
+  catch (e) { throw new Error('Шаблон «' + t.name + '» не заполнился: ' + tplErr(e)); }
+}
 /** Fill the user's template for this document and download it. Returns false when there is no template. */
 export async function fillTpl(id: string, name: string, data: object): Promise<boolean> {
-  const t = S.tpl[id]; if (!t) return false;
-  try {
-    const doc = compile(b64ToBuf(t.b64)); doc.render(data);
-    download(safeName(name) + '.docx', doc.getZip().generate({ type: 'blob', mimeType: DOCX }), DOCX);
-  } catch (e) { toast('Шаблон «' + t.name + '» не заполнился: ' + tplErr(e)); }
+  if (!S.tpl[id]) return false;
+  try { download(safeName(name) + '.docx', tplBlob(id, data), DOCX); } catch (e: any) { toast(e.message, 8000); }
   return true;
 }

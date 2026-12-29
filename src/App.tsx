@@ -1,6 +1,6 @@
 // Shell: side menu with search, account and connection status; the current page, dialogs, toast.
 import { Component, type ReactNode, useEffect, useState } from 'react';
-import { BookOpen, ChartColumn, ClipboardCheck, ClipboardList, History, House, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, ScanLine, Search as Loupe, Settings as Gear, ShoppingCart, Sun, Trash2, Users, Wallet, X } from 'lucide-react';
+import { BookOpen, ChartColumn, ClipboardCheck, ClipboardList, FileText, History, House, Laptop, LogOut, Menu as Burger, Moon, RefreshCw, ScanLine, Search as Loupe, Settings as Gear, ShoppingCart, Sun, Trash2, Users, Wallet, X } from 'lucide-react';
 import { watchHr } from './lib/hrfile';
 import { S, hasDb, toast, tryRole, useStore, useToast, toastState } from './lib/store';
 import { can, roleName, roles, scopeOf } from './lib/roles';
@@ -20,6 +20,8 @@ import { Registry } from './components/Registry';
 import { Stocktake, StocktakeOne } from './components/Stocktake';
 import { Staff, personKey } from './components/Staff';
 import { Reports } from './components/Reports';
+import { Documents } from './components/Documents';
+import { SendDialog } from './components/SendDialog';
 import { Dicts } from './components/Dicts';
 import { Settings } from './components/Settings';
 import { MoveDialog } from './components/MoveDialog';
@@ -32,7 +34,7 @@ import { Logo } from './components/Logo';
 import { Login } from './components/Login';
 import { cx } from './ui';
 
-const MAIN = [['obzor', 'Обзор', House], ['doska', 'Заявки', ClipboardList], ['zakupki', 'Закупки', ShoppingCart], ['budget', 'Бюджет', Wallet], ['reestr', 'Реестр активов', Laptop], ['skan', 'Сканировать QR', ScanLine], ['inventar', 'Инвентаризация', ClipboardCheck], ['shtat', 'Сотрудники', Users], ['otchety', 'Отчёты', ChartColumn]] as const;
+const MAIN = [['obzor', 'Обзор', House], ['doska', 'Заявки', ClipboardList], ['zakupki', 'Закупки', ShoppingCart], ['budget', 'Бюджет', Wallet], ['reestr', 'Реестр активов', Laptop], ['skan', 'Сканировать QR', ScanLine], ['inventar', 'Инвентаризация', ClipboardCheck], ['shtat', 'Сотрудники', Users], ['dokumenty', 'Документы', FileText], ['otchety', 'Отчёты', ChartColumn]] as const;
 const MORE = [['spravochnik', 'Справочники', BookOpen], ['zhurnal', 'Журнал действий', History], ['korzina', 'Корзина', Trash2], ['nastroiki', 'Настройки', Gear]] as const;
 
 function Toast() {
@@ -144,12 +146,13 @@ export function App({ firebase }: { firebase: boolean }) {
         <main className="px-6 py-5 max-sm:px-4 max-sm:py-4">
           <div className="mx-auto max-w-[1440px]">
             <LegacyBar />
-            <Guard key={h}>{view === 'z' ? <Request key={req!} id={req!} /> : view === 'p' ? <Purchase key={pur!} id={pur!} /> : view === 'i' ? <StocktakeOne key={chk!} id={chk!} /> : view === 'a' ? <Unit key={unit!} code={'#' + unit!} /> : view === 'skan' ? <Scan /> : view === 'inventar' ? <Stocktake /> : view === 'doska' ? <Board /> : view === 'zakupki' ? <Purchases /> : view === 'budget' ? <Budget /> : view === 'operacii' ? <Operations /> : view === 'zhurnal' ? <Audit /> : view === 'korzina' ? <Trash /> : view === 'reestr' ? <Registry /> : view === 'shtat' ? <Staff key={personKey()} /> : view === 'otchety' ? <Reports /> : view === 'spravochnik' ? <Dicts /> : view === 'nastroiki' ? <Settings /> : <Home />}</Guard>
+            <Guard key={h}>{view === 'z' ? <Request key={req!} id={req!} /> : view === 'p' ? <Purchase key={pur!} id={pur!} /> : view === 'i' ? <StocktakeOne key={chk!} id={chk!} /> : view === 'a' ? <Unit key={unit!} code={'#' + unit!} /> : view === 'skan' ? <Scan /> : view === 'inventar' ? <Stocktake /> : view === 'doska' ? <Board /> : view === 'zakupki' ? <Purchases /> : view === 'budget' ? <Budget /> : view === 'operacii' ? <Operations /> : view === 'zhurnal' ? <Audit /> : view === 'korzina' ? <Trash /> : view === 'reestr' ? <Registry /> : view === 'shtat' ? <Staff key={personKey()} /> : view === 'dokumenty' ? <Documents /> : view === 'otchety' ? <Reports /> : view === 'spravochnik' ? <Dicts /> : view === 'nastroiki' ? <Settings /> : <Home />}</Guard>
           </div>
         </main>
       </div>
       <MoveDialog />
       <LabelsDialog />
+      <SendDialog />
       {srch && <Search onClose={() => setSrch(false)} />}
       <Sure />
       <Toast />

@@ -5,6 +5,7 @@ import { act as run, S, toast } from '../lib/store';
 import { freeAssets, holds, knownDept } from '../lib/logic';
 import { move } from '../lib/ops';
 import { moveDoc, saveDoc } from '../lib/docs';
+import { moveItem } from '../lib/doclist';
 import { fillTpl, mvData, mvId } from '../lib/templates';
 import { fd, match, today } from '../lib/util';
 import { aName, ISSUE, MOVEDOC, MOVES, TECH_STATES, type Asset, type Move } from '../lib/model';
@@ -28,7 +29,7 @@ export function Handover({ person, back, why = '', onBack }: { person: { name: s
   const paper = useRef<PaperHandle>(null);
   const backBtn = <button type="button" className={cx(btn.quiet, 'mb-3 -ml-2 px-2')} onClick={onBack}><ArrowLeft size={16} />{person.name}</button>;
 
-  if (act) return <>{backBtn}<Paper ref={paper} html={moveDoc(act.a, act.m)} own={!!S.tpl[mvId(act.m.a)]} onDownload={() => saveAct(act.a, act.m, paper.current?.html())} title={MOVEDOC[act.m.a]} /></>;
+  if (act) return <>{backBtn}<Paper ref={paper} html={moveDoc(act.a, act.m)} doc={moveItem(act.a, act.m)} onDownload={() => saveAct(act.a, act.m, paper.current?.html())} title={MOVEDOC[act.m.a]} /></>;
 
   const L = list.filter((a) => ids.includes(a.id)), rows = list.filter((a) => match(q, a.inv, aName(a), a.params, a.sn));
   const submit = async () => {

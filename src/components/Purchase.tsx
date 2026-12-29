@@ -18,7 +18,8 @@ import { Del, mayDelete } from './Del';
 import { sure } from './Sure';
 import { Combo } from './Combo';
 import { openLabels } from './Labels';
-import { DocView, purItems } from './ReqDocs';
+import { DocView } from './ReqDocs';
+import { purItems } from '../lib/doclist';
 import { leave, mayLeave } from './nav';
 import { btn, cx, empty, formGrid, lbl, note, panel, stack, tbl } from '../ui';
 
